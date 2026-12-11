@@ -76,9 +76,174 @@ type Weapon = {
   initialRounds: number
   createdAt: string; updatedAt: string
 }
-type WeaponCleaning = {
+type WeaponMaintenanceSchedule = {
   id: number; weaponId: number; userId: number
-  cleanedAt: string; roundCountAtCleaning: number; note: string | null; createdAt: string
+  name: string; afterFiring: boolean
+  intervalRounds: number | null; intervalDays: number | null
+  instructions: string | null
+  baselineRounds: number | null
+  baselineAt: string | null
+  supersedesScheduleIds: number[]
+  sortOrder: number
+  createdAt: string; updatedAt: string
+}
+type WeaponMaintenanceLog = {
+  id: number; weaponId: number; userId: number
+  scheduleId: number | null; title: string
+  satisfiedScheduleIds: number[]
+  performedAt: string; roundCountAtMaintenance: number
+  note: string | null; legacyCleaningId: number | null
+  createdAt: string
+}
+type WeaponMaintenanceData = {
+  schedules: WeaponMaintenanceSchedule[]
+  logs: WeaponMaintenanceLog[]
+}
+type WeaponMaintenanceSummary = Record<number, WeaponMaintenanceData>
+
+type ScheduleEval = {
+  schedule: WeaponMaintenanceSchedule
+  latestLog: WeaponMaintenanceLog | null
+  roundsSince: number
+  daysSince: number
+  dueAfterFiring: boolean
+  dueRounds: number | null
+  dueDays: number | null
+  overdueRounds: boolean
+  overdueDays: boolean
+  isDue: boolean
+  pctRounds: number
+  pctDays: number
+  statusLabel: string
+}
+
+function evalScheduleStatus(
+  schedule: WeaponMaintenanceSchedule,
+  weaponCreatedAt: string,
+  totalRounds: number,
+  logs: WeaponMaintenanceLog[],
+): ScheduleEval {
+  let latestLog: WeaponMaintenanceLog | null = null
+  for (const log of logs) {
+    const sat = Array.isArray(log.satisfiedScheduleIds) && log.satisfiedScheduleIds.includes(schedule.id)
+    if (!sat && log.scheduleId !== schedule.id) continue
+    if (!latestLog) { latestLog = log; continue }
+    const tCurr = new Date(log.performedAt).getTime()
+    const tBest = new Date(latestLog.performedAt).getTime()
+    if (tCurr > tBest || (tCurr === tBest && log.id > latestLog.id)) latestLog = log
+  }
+  const baselineRounds = latestLog?.roundCountAtMaintenance ?? schedule.baselineRounds ?? 0
+  const baselineDate = latestLog
+    ? new Date(latestLog.performedAt)
+    : schedule.baselineAt
+      ? new Date(schedule.baselineAt)
+      : new Date(weaponCreatedAt)
+  const roundsSince = Math.max(0, totalRounds - baselineRounds)
+  const daysSince = Math.max(0, Math.floor((Date.now() - baselineDate.getTime()) / 86400000))
+  const dueAfterFiring = schedule.afterFiring && roundsSince >= 1
+  const dueRounds = schedule.intervalRounds != null ? schedule.intervalRounds - roundsSince : null
+  const dueDays = schedule.intervalDays != null ? schedule.intervalDays - daysSince : null
+  const overdueRounds = dueRounds != null && dueRounds <= 0
+  const overdueDays = dueDays != null && dueDays <= 0
+  const isDue = dueAfterFiring || overdueRounds || overdueDays
+  const pctRounds = schedule.intervalRounds ? Math.min(100, Math.max(0, (roundsSince / schedule.intervalRounds) * 100)) : 0
+  const pctDays = schedule.intervalDays ? Math.min(100, Math.max(0, (daysSince / schedule.intervalDays) * 100)) : 0
+
+  let statusLabel = 'OK'
+  if (overdueRounds || overdueDays) {
+    const parts: string[] = []
+    if (overdueRounds && dueRounds != null) parts.push(`${Math.abs(dueRounds).toLocaleString()} rds`)
+    if (overdueDays && dueDays != null) parts.push(`${Math.abs(dueDays)}d`)
+    statusLabel = `Overdue by ${parts.join(' · ')}`
+  } else if (dueAfterFiring) {
+    statusLabel = `Due · fired ${roundsSince.toLocaleString()} rds`
+  } else if (dueRounds != null || dueDays != null) {
+    const parts: string[] = []
+    if (dueRounds != null) parts.push(`${dueRounds.toLocaleString()} rds`)
+    if (dueDays != null) parts.push(`${dueDays}d`)
+    statusLabel = `Due in ${parts.join(' · ')}`
+  } else if (schedule.afterFiring) {
+    statusLabel = 'Clean · after firing'
+  } else {
+    statusLabel = 'As needed'
+  }
+
+  return {
+    schedule,
+    latestLog,
+    roundsSince,
+    daysSince,
+    dueAfterFiring,
+    dueRounds,
+    dueDays,
+    overdueRounds,
+    overdueDays,
+    isDue,
+    pctRounds,
+    pctDays,
+    statusLabel,
+  }
+}
+
+function evalWeaponSchedules(
+  weapon: Weapon,
+  totalRounds: number,
+  data?: WeaponMaintenanceData,
+): ScheduleEval[] {
+  const schedules = data?.schedules ?? []
+  const logs = data?.logs ?? []
+  return schedules
+    .map(s => evalScheduleStatus(s, weapon.createdAt, totalRounds, logs))
+    .sort((a, b) => {
+      const aUrg = (a.overdueRounds || a.overdueDays) ? 2 : a.isDue ? 1 : 0
+      const bUrg = (b.overdueRounds || b.overdueDays) ? 2 : b.isDue ? 1 : 0
+      if (aUrg !== bUrg) return bUrg - aUrg
+      if (a.schedule.sortOrder !== b.schedule.sortOrder) return a.schedule.sortOrder - b.schedule.sortOrder
+      return a.schedule.id - b.schedule.id
+    })
+}
+
+function countWeaponsMaintenanceDue(
+  weapons: Weapon[],
+  totals: Record<number, number>,
+  maintenance: WeaponMaintenanceSummary,
+): number {
+  let count = 0
+  for (const w of weapons) {
+    const evals = evalWeaponSchedules(w, totals[w.id] ?? 0, maintenance[w.id])
+    if (evals.some(e => e.isDue)) count++
+  }
+  return count
+}
+
+function formatMaintenanceChip(title: string): string {
+  const trimmed = title.trim()
+  if (!trimmed) return 'MAINTENANCE'
+  const lower = trimmed.toLowerCase()
+  if (lower === 'magazine maintenance') return 'MAG MAINT'
+  return trimmed.toUpperCase()
+}
+
+function expandSupersedesClient(selectedIds: number[], schedules: WeaponMaintenanceSchedule[]): number[] {
+  const byId = new Map(schedules.map(s => [s.id, Array.isArray(s.supersedesScheduleIds) ? s.supersedesScheduleIds : []]))
+  const visited = new Set<number>()
+  const queue: number[] = []
+  for (const id of selectedIds) {
+    if (byId.has(id) && !visited.has(id)) {
+      visited.add(id)
+      queue.push(id)
+    }
+  }
+  while (queue.length > 0) {
+    const curr = queue.shift()!
+    for (const next of byId.get(curr) ?? []) {
+      if (byId.has(next) && !visited.has(next)) {
+        visited.add(next)
+        queue.push(next)
+      }
+    }
+  }
+  return Array.from(visited)
 }
 
 // ── API helper ────────────────────────────────────────────────────────────
@@ -3537,147 +3702,776 @@ function NewWeaponForm({ onSuccess, onClose }: { onSuccess: () => void; onClose:
   )
 }
 
-function CleaningModal({ weapon, totalRounds, cleanings, onClose, onSaved }: {
-  weapon: Weapon; totalRounds: number; cleanings: WeaponCleaning[]; onClose: () => void; onSaved: () => void
+type MaintenancePreset = {
+  label: string
+  name: string
+  afterFiring: boolean
+  intervalRounds: number | null
+  intervalDays: number | null
+  instructions: string | null
+  autoSupersedeName?: string
+}
+
+const MAINTENANCE_PRESETS: MaintenancePreset[] = [
+  { label: 'Field Clean', name: 'Field Clean', afterFiring: true, intervalRounds: null, intervalDays: null, instructions: 'Field strip, wipe bore & feed ramp, relube rails and barrel hood.' },
+  { label: 'Deep Clean', name: 'Deep Clean', afterFiring: false, intervalRounds: 1000, intervalDays: null, instructions: 'Full detail strip, clean firing pin channel, extractor, and inspect springs.', autoSupersedeName: 'Field Clean' },
+  { label: 'Magazine Maintenance', name: 'Magazine Maintenance', afterFiring: false, intervalRounds: 1000, intervalDays: null, instructions: 'Disassemble magazines, wipe bodies & followers, inspect feed lips and springs.' },
+  { label: 'Optic Battery', name: 'Optic Battery', afterFiring: false, intervalRounds: null, intervalDays: 365, instructions: 'Replace optic battery and verify zero & mounting screws.' },
+  { label: 'Recoil Spring', name: 'Recoil Spring', afterFiring: false, intervalRounds: 5000, intervalDays: null, instructions: 'Inspect and replace recoil spring assembly.' },
+]
+
+function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClose, onSaved }: {
+  weapon: Weapon
+  totalRounds: number
+  maintenance: WeaponMaintenanceData
+  initialTab?: 'log' | 'schedules'
+  onClose: () => void
+  onSaved: () => Promise<void> | void
 }) {
-  const latest = cleanings[0] ?? null
-  const [intervalRounds, setIntervalRounds] = useState<string>(weapon.cleaningIntervalRounds?.toString() ?? '')
-  const [intervalDays, setIntervalDays] = useState<string>(weapon.cleaningIntervalDays?.toString() ?? '')
-  const [customRounds, setCustomRounds] = useState(false)
-  const [customDays, setCustomDays] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const { schedules, logs } = maintenance
+  const evals = useMemo(() => evalWeaponSchedules(weapon, totalRounds, maintenance), [weapon, totalRounds, maintenance])
+
+  const [activeTab, setActiveTab] = useState<'log' | 'schedules'>(initialTab ?? (schedules.length > 0 ? 'log' : 'schedules'))
+  const [expandedInstr, setExpandedInstr] = useState<Record<number, boolean>>({})
+
+  const toDateInput = (d: Date) => {
+    const yr = d.getFullYear()
+    const mo = String(d.getMonth() + 1).padStart(2, '0')
+    const dy = String(d.getDate()).padStart(2, '0')
+    return `${yr}-${mo}-${dy}`
+  }
+  const todayStr = () => toDateInput(new Date())
+
+  // Log view state
+  const [logMode, setLogMode] = useState<'scheduled' | 'adhoc'>(schedules.length > 0 ? 'scheduled' : 'adhoc')
+  const [selectedScheduleIds, setSelectedScheduleIds] = useState<number[]>(() => {
+    const dueIds = evals.filter(e => e.isDue).map(e => e.schedule.id)
+    if (dueIds.length > 0) return dueIds
+    return schedules.length > 0 ? [schedules[0].id] : []
+  })
+  const [adhocTitle, setAdhocTitle] = useState('')
+  const [logRounds, setLogRounds] = useState<string>(String(totalRounds))
+  const [logDate, setLogDate] = useState<string>(todayStr)
   const [note, setNote] = useState('')
   const [logging, setLogging] = useState(false)
+  const [logError, setLogError] = useState('')
 
-  const baselineRounds = latest?.roundCountAtCleaning ?? 0
-  const baselineDate = latest ? new Date(latest.cleanedAt) : new Date(weapon.createdAt)
-  const roundsSince = totalRounds - baselineRounds
-  const daysSince = Math.max(0, Math.floor((Date.now() - baselineDate.getTime()) / 86400000))
-  const rInt = intervalRounds ? Number(intervalRounds) : null
-  const dInt = intervalDays ? Number(intervalDays) : null
-  const dueRounds = rInt != null ? rInt - roundsSince : null
-  const dueDays = dInt != null ? dInt - daysSince : null
-  const pctRounds = rInt ? Math.min(100, Math.max(0, (roundsSince / rInt) * 100)) : 0
-  const pctDays = dInt ? Math.min(100, Math.max(0, (daysSince / dInt) * 100)) : 0
-  const overdue = (dueRounds != null && dueRounds <= 0) || (dueDays != null && dueDays <= 0)
+  // Schedule editor state
+  const [editorOpen, setEditorOpen] = useState(false)
+  const [editingScheduleId, setEditingScheduleId] = useState<number | null>(null)
+  const [schedName, setSchedName] = useState('')
+  const [schedAfterFiring, setSchedAfterFiring] = useState(false)
+  const [schedRounds, setSchedRounds] = useState('')
+  const [schedDays, setSchedDays] = useState('')
+  const [customRounds, setCustomRounds] = useState(false)
+  const [customDays, setCustomDays] = useState(false)
+  const [schedInstructions, setSchedInstructions] = useState('')
+  const [schedSupersedes, setSchedSupersedes] = useState<number[]>([])
+  const [schedBaselineMode, setSchedBaselineMode] = useState<'now' | 'past' | 'zero'>(totalRounds > 0 ? 'now' : 'zero')
+  const [schedBaselineRounds, setSchedBaselineRounds] = useState<string>(String(totalRounds))
+  const [schedBaselineDate, setSchedBaselineDate] = useState<string>(todayStr)
+  const [savingSched, setSavingSched] = useState(false)
+  const [schedError, setSchedError] = useState('')
 
-  const saveIntervals = async () => {
-    setSaving(true)
-    const body: Record<string, unknown> = {
-      cleaningIntervalRounds: intervalRounds ? Number(intervalRounds) : null,
-      cleaningIntervalDays: intervalDays ? Number(intervalDays) : null,
+  // Keep selected schedule IDs valid if schedules change
+  useEffect(() => {
+    const validIds = new Set(schedules.map(s => s.id))
+    setSelectedScheduleIds(prev => prev.filter(id => validIds.has(id)))
+    if (schedules.length === 0 && logMode === 'scheduled') setLogMode('adhoc')
+  }, [schedules, logMode])
+
+  const scheduleById = useMemo(() => new Map(schedules.map(s => [s.id, s])), [schedules])
+
+  // Compute which schedules are covered via superseding by currently checked schedules
+  const coveredBySupersede = useMemo(() => {
+    const map = new Map<number, string>()
+    for (const sid of selectedScheduleIds) {
+      const s = scheduleById.get(sid)
+      if (!s) continue
+      const expanded = expandSupersedesClient([sid], schedules)
+      for (const targetId of expanded) {
+        if (targetId !== sid && !map.has(targetId)) {
+          map.set(targetId, s.name)
+        }
+      }
     }
-    const res = await apiFetch(`/weapons/${weapon.id}`, { method: 'PATCH', body: JSON.stringify(body) })
-    setSaving(false)
-    if (!res.ok) { const d = await res.json(); alert(d.error || 'Error'); return }
-    await onSaved()
-    onClose()
+    return map
+  }, [selectedScheduleIds, scheduleById, schedules])
+
+  const toggleScheduleSelect = (id: number) => {
+    setSelectedScheduleIds(prev => prev.includes(id) ? prev.filter(x => x !== id) : [...prev, id])
   }
 
-  const logNow = async () => {
+  const selectedWithInstructions = useMemo(() => {
+    const allIds = new Set([...selectedScheduleIds, ...coveredBySupersede.keys()])
+    return schedules.filter(s => allIds.has(s.id) && s.instructions)
+  }, [selectedScheduleIds, coveredBySupersede, schedules])
+
+  const handleLogMaintenance = async () => {
+    setLogError('')
+    if (logMode === 'scheduled' && selectedScheduleIds.length === 0) {
+      setLogError('Select at least one schedule or switch to Ad-hoc.')
+      return
+    }
+    if (logMode === 'adhoc' && !adhocTitle.trim()) {
+      setLogError('Enter a title for the maintenance item.')
+      return
+    }
+    const parsedRounds = logRounds.trim() === '' ? totalRounds : Number(logRounds)
+    if (!Number.isFinite(parsedRounds) || parsedRounds < 0) {
+      setLogError('Round count must be a non-negative number.')
+      return
+    }
+    const performedAt = logDate && logDate !== todayStr()
+      ? new Date(`${logDate}T12:00:00`).toISOString()
+      : new Date().toISOString()
     setLogging(true)
-    const res = await apiFetch(`/weapons/${weapon.id}/cleanings`, {
+    const payload = logMode === 'scheduled'
+      ? { scheduleIds: selectedScheduleIds, roundCountAtMaintenance: Math.floor(parsedRounds), performedAt, note: note.trim() || null }
+      : { title: adhocTitle.trim(), roundCountAtMaintenance: Math.floor(parsedRounds), performedAt, note: note.trim() || null }
+    const res = await apiFetch(`/weapons/${weapon.id}/maintenance/logs`, {
       method: 'POST',
-      body: JSON.stringify({ roundCountAtCleaning: totalRounds, note: note || null }),
+      body: JSON.stringify(payload),
     })
     setLogging(false)
-    if (!res.ok) { const d = await res.json(); alert(d.error || 'Error'); return }
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({ error: 'Failed to log maintenance' }))
+      setLogError(d.error || 'Failed to log maintenance')
+      return
+    }
     setNote('')
+    setAdhocTitle('')
+    setLogRounds(String(totalRounds))
+    setLogDate(todayStr())
     await onSaved()
   }
 
-  const chip = (active: boolean) => `px-2.5 py-1 rounded-full text-xs border cursor-pointer ${active ? 'bg-black text-white border-black' : 'bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 border-neutral-200 dark:border-neutral-700 hover:border-neutral-400'}`
+  const handleDeleteLog = async (logId: number) => {
+    if (!confirm('Delete this maintenance log entry?')) return
+    const res = await apiFetch(`/weapons/${weapon.id}/maintenance/logs/${logId}`, { method: 'DELETE' })
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({ error: 'Failed to delete' }))
+      alert(d.error || 'Failed to delete')
+      return
+    }
+    await onSaved()
+  }
+
+  const openNewScheduleEditor = () => {
+    setEditingScheduleId(null)
+    setSchedName('')
+    setSchedAfterFiring(false)
+    setSchedRounds('')
+    setSchedDays('')
+    setCustomRounds(false)
+    setCustomDays(false)
+    setSchedInstructions('')
+    setSchedSupersedes([])
+    setSchedBaselineMode(totalRounds > 0 ? 'now' : 'zero')
+    setSchedBaselineRounds(String(totalRounds))
+    setSchedBaselineDate(todayStr())
+    setSchedError('')
+    setEditorOpen(true)
+  }
+
+  const openEditScheduleEditor = (s: WeaponMaintenanceSchedule) => {
+    setEditingScheduleId(s.id)
+    setSchedName(s.name)
+    setSchedAfterFiring(s.afterFiring)
+    const rStr = s.intervalRounds != null ? String(s.intervalRounds) : ''
+    const dStr = s.intervalDays != null ? String(s.intervalDays) : ''
+    setSchedRounds(rStr)
+    setSchedDays(dStr)
+    setCustomRounds(rStr !== '' && !['250', '500', '1000', '5000'].includes(rStr))
+    setCustomDays(dStr !== '' && !['30', '90', '180', '365'].includes(dStr))
+    setSchedInstructions(s.instructions ?? '')
+    setSchedSupersedes(Array.isArray(s.supersedesScheduleIds) ? s.supersedesScheduleIds : [])
+    if (s.baselineRounds != null || s.baselineAt != null) {
+      setSchedBaselineMode('past')
+      setSchedBaselineRounds(String(s.baselineRounds ?? 0))
+      setSchedBaselineDate(s.baselineAt ? toDateInput(new Date(s.baselineAt)) : todayStr())
+    } else {
+      setSchedBaselineMode('zero')
+      setSchedBaselineRounds(String(totalRounds))
+      setSchedBaselineDate(todayStr())
+    }
+    setSchedError('')
+    setEditorOpen(true)
+  }
+
+  const applyPreset = (preset: MaintenancePreset) => {
+    const supersedes: number[] = []
+    if (preset.autoSupersedeName) {
+      const match = schedules.find(s => s.name.toLowerCase() === preset.autoSupersedeName!.toLowerCase())
+      if (match) supersedes.push(match.id)
+    }
+    const rStr = preset.intervalRounds != null ? String(preset.intervalRounds) : ''
+    const dStr = preset.intervalDays != null ? String(preset.intervalDays) : ''
+    setEditingScheduleId(null)
+    setSchedName(preset.name)
+    setSchedAfterFiring(preset.afterFiring)
+    setSchedRounds(rStr)
+    setSchedDays(dStr)
+    setCustomRounds(rStr !== '' && !['250', '500', '1000', '5000'].includes(rStr))
+    setCustomDays(dStr !== '' && !['30', '90', '180', '365'].includes(dStr))
+    setSchedInstructions(preset.instructions)
+    setSchedSupersedes(supersedes)
+    setSchedBaselineMode(totalRounds > 0 ? 'now' : 'zero')
+    setSchedBaselineRounds(String(totalRounds))
+    setSchedBaselineDate(todayStr())
+    setSchedError('')
+    setEditorOpen(true)
+  }
+
+  const saveSchedule = async () => {
+    setSchedError('')
+    if (!schedName.trim()) { setSchedError('Name is required'); return }
+    let baselineRounds: number | null = null
+    let baselineAt: string | null = null
+    if (schedBaselineMode === 'now') {
+      baselineRounds = totalRounds
+      baselineAt = new Date().toISOString()
+    } else if (schedBaselineMode === 'past') {
+      const parsed = schedBaselineRounds.trim() === '' ? 0 : Number(schedBaselineRounds)
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        setSchedError('Past round count must be a non-negative number')
+        return
+      }
+      baselineRounds = Math.floor(parsed)
+      baselineAt = schedBaselineDate ? new Date(`${schedBaselineDate}T12:00:00`).toISOString() : null
+    }
+    setSavingSched(true)
+    const payload = {
+      name: schedName.trim(),
+      afterFiring: schedAfterFiring,
+      intervalRounds: schedRounds ? Number(schedRounds) : null,
+      intervalDays: schedDays ? Number(schedDays) : null,
+      instructions: schedInstructions.trim() || null,
+      baselineRounds,
+      baselineAt,
+      supersedesScheduleIds: schedSupersedes,
+    }
+    const url = editingScheduleId != null
+      ? `/weapons/${weapon.id}/maintenance/schedules/${editingScheduleId}`
+      : `/weapons/${weapon.id}/maintenance/schedules`
+    const res = await apiFetch(url, {
+      method: editingScheduleId != null ? 'PATCH' : 'POST',
+      body: JSON.stringify(payload),
+    })
+    setSavingSched(false)
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({ error: 'Failed to save schedule' }))
+      setSchedError(d.error || 'Failed to save schedule')
+      return
+    }
+    setEditorOpen(false)
+    setEditingScheduleId(null)
+    await onSaved()
+  }
+
+  const deleteSchedule = async (scheduleId: number) => {
+    if (!confirm('Delete this schedule? Past maintenance logs will be kept.')) return
+    const res = await apiFetch(`/weapons/${weapon.id}/maintenance/schedules/${scheduleId}`, { method: 'DELETE' })
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({ error: 'Failed to delete schedule' }))
+      alert(d.error || 'Failed to delete schedule')
+      return
+    }
+    if (editingScheduleId === scheduleId) setEditorOpen(false)
+    await onSaved()
+  }
+
+  const chip = (active: boolean) => `px-2.5 py-1 rounded-full text-xs border cursor-pointer ${active ? 'bg-black dark:bg-white text-white dark:text-black border-black dark:border-white' : 'bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 border-neutral-200 dark:border-neutral-700 hover:border-neutral-400'}`
+
+  const triggerSummary = (s: WeaponMaintenanceSchedule) => {
+    const parts: string[] = []
+    if (s.afterFiring) parts.push('After every firing')
+    if (s.intervalRounds != null) parts.push(`Every ${s.intervalRounds.toLocaleString()} rds`)
+    if (s.intervalDays != null) parts.push(`Every ${s.intervalDays}d`)
+    return parts.length > 0 ? parts.join(' · ') : 'Manual / as needed'
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
         <div className="p-5">
+          {/* Header */}
           <div className="flex items-start justify-between gap-3">
             <div>
-              <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">Cleaning — {weapon.name}</h3>
-              <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">{weapon.type} · {weapon.caliber} · {totalRounds.toLocaleString()} rds fired</p>
+              <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">Maintenance — {weapon.name}</h3>
+              <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1 capitalize">{weapon.type} · {weapon.caliber} · {totalRounds.toLocaleString()} rds fired</p>
             </div>
-            <button onClick={onClose} className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 text-xl leading-none cursor-pointer">×</button>
+            <button type="button" onClick={onClose} className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 text-xl leading-none cursor-pointer">×</button>
           </div>
 
-          <div className="mt-4 rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 p-3">
-            <div className="flex justify-between text-xs">
-              <span className="text-neutral-500 dark:text-neutral-400">Since clean: <span className="font-semibold text-neutral-900 dark:text-neutral-100">{roundsSince.toLocaleString()} rds</span> · {daysSince}d</span>
-              <span className={overdue ? 'text-red-600 font-semibold' : 'text-neutral-500 dark:text-neutral-400'}>
-                {overdue ? `Overdue by ${dueRounds != null && dueRounds <= 0 ? Math.abs(dueRounds) + ' rds' : ''}${dueRounds != null && dueRounds <= 0 && dueDays != null && dueDays <= 0 ? ' · ' : ''}${dueDays != null && dueDays <= 0 ? Math.abs(dueDays) + 'd' : ''}` : `${dueRounds != null ? `Due in ${dueRounds} rds` : ''}${dueRounds != null && dueDays != null ? ' · ' : ''}${dueDays != null ? `in ${dueDays}d` : ''}${dueRounds == null && dueDays == null ? 'No interval set' : ''}`}
-              </span>
+          {/* Status Overview */}
+          {evals.length > 0 && (
+            <div className="mt-4 flex flex-col gap-2">
+              {evals.map(ev => {
+                const isOverdue = ev.overdueRounds || ev.overdueDays
+                const boxClass = isOverdue
+                  ? 'bg-red-50/70 dark:bg-red-950/30 border-red-200 dark:border-red-900/60'
+                  : ev.dueAfterFiring
+                    ? 'bg-amber-50/70 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60'
+                    : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'
+                const badgeClass = isOverdue
+                  ? 'text-red-700 dark:text-red-300 font-semibold'
+                  : ev.dueAfterFiring
+                    ? 'text-amber-700 dark:text-amber-300 font-semibold'
+                    : 'text-neutral-500 dark:text-neutral-400'
+                const showInstr = Boolean(expandedInstr[ev.schedule.id])
+                return (
+                  <div key={ev.schedule.id} className={`rounded-lg border p-3 ${boxClass}`}>
+                    <div className="flex items-baseline justify-between gap-2 text-xs">
+                      <span className="font-semibold text-neutral-900 dark:text-neutral-100">{ev.schedule.name}</span>
+                      <span className={`${badgeClass} shrink-0 tabular-nums`}>{ev.statusLabel}</span>
+                    </div>
+                    {ev.schedule.intervalRounds != null && (
+                      <div className="mt-1.5">
+                        <div className="flex justify-between text-[11px] text-neutral-500 dark:text-neutral-400 mb-0.5 tabular-nums">
+                          <span>Rounds</span>
+                          <span>{ev.roundsSince.toLocaleString()}/{ev.schedule.intervalRounds.toLocaleString()}</span>
+                        </div>
+                        <div className="h-1.5 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden">
+                          <div className={`h-full ${ev.overdueRounds ? 'bg-red-500' : 'bg-neutral-900 dark:bg-neutral-100'}`} style={{ width: `${ev.pctRounds}%` }} />
+                        </div>
+                      </div>
+                    )}
+                    {ev.schedule.intervalDays != null && (
+                      <div className="mt-1.5">
+                        <div className="flex justify-between text-[11px] text-neutral-500 dark:text-neutral-400 mb-0.5 tabular-nums">
+                          <span>Time</span>
+                          <span>{ev.daysSince}/{ev.schedule.intervalDays}d</span>
+                        </div>
+                        <div className="h-1.5 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden">
+                          <div className={`h-full ${ev.overdueDays ? 'bg-red-500' : 'bg-blue-600'}`} style={{ width: `${ev.pctDays}%` }} />
+                        </div>
+                      </div>
+                    )}
+                    <div className="flex items-center justify-between gap-2 mt-1.5">
+                      <p className="text-[11px] text-neutral-400 dark:text-neutral-500 truncate">
+                        {ev.latestLog
+                          ? `Last: ${new Date(ev.latestLog.performedAt).toLocaleDateString()} @ ${ev.latestLog.roundCountAtMaintenance.toLocaleString()} rds`
+                          : ev.schedule.baselineRounds != null || ev.schedule.baselineAt != null
+                            ? `Baseline: ${ev.schedule.baselineAt ? `${new Date(ev.schedule.baselineAt).toLocaleDateString()} ` : ''}@ ${(ev.schedule.baselineRounds ?? 0).toLocaleString()} rds`
+                            : 'Last: Never'}
+                      </p>
+                      {ev.schedule.instructions && (
+                        <button
+                          type="button"
+                          onClick={() => setExpandedInstr(prev => ({ ...prev, [ev.schedule.id]: !prev[ev.schedule.id] }))}
+                          className="text-[11px] text-blue-600 dark:text-blue-400 hover:underline shrink-0 cursor-pointer"
+                        >
+                          {showInstr ? 'Hide notes' : 'Notes'}
+                        </button>
+                      )}
+                    </div>
+                    {ev.schedule.instructions && showInstr && (
+                      <p className="mt-1.5 text-xs text-neutral-600 dark:text-neutral-300 bg-white/80 dark:bg-neutral-900/60 rounded p-2 whitespace-pre-wrap border border-neutral-200/70 dark:border-neutral-700/70">
+                        {ev.schedule.instructions}
+                      </p>
+                    )}
+                  </div>
+                )
+              })}
             </div>
-            {rInt != null && (
-              <div className="mt-2">
-                <div className="flex justify-between text-[11px] text-neutral-400 dark:text-neutral-500 mb-1"><span>Rounds</span><span>{roundsSince}/{rInt}</span></div>
-                <div className="h-2 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden"><div className={`h-full ${overdue && dueRounds != null && dueRounds <= 0 ? 'bg-red-500' : 'bg-neutral-900 dark:bg-neutral-100'}`} style={{ width: `${pctRounds}%` }} /></div>
+          )}
+
+          {/* Tab Switcher */}
+          <div className="mt-4 flex gap-1 p-1 rounded-lg bg-neutral-100 dark:bg-neutral-800">
+            <button
+              type="button"
+              onClick={() => setActiveTab('log')}
+              className={`flex-1 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors ${activeTab === 'log' ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'}`}
+            >
+              Log Maintenance
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('schedules')}
+              className={`flex-1 py-1.5 text-xs font-semibold rounded-md cursor-pointer transition-colors ${activeTab === 'schedules' ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'}`}
+            >
+              Schedules ({schedules.length})
+            </button>
+          </div>
+
+          {activeTab === 'log' ? (
+            <div className="mt-4">
+              {/* Scheduled vs Ad-hoc toggle */}
+              <div className="flex items-center gap-2 mb-3">
+                {schedules.length > 0 && (
+                  <button type="button" onClick={() => setLogMode('scheduled')} className={chip(logMode === 'scheduled')}>
+                    Scheduled
+                  </button>
+                )}
+                <button type="button" onClick={() => setLogMode('adhoc')} className={chip(logMode === 'adhoc')}>
+                  Ad-hoc / One-off
+                </button>
               </div>
-            )}
-            {dInt != null && (
-              <div className="mt-2">
-                <div className="flex justify-between text-[11px] text-neutral-400 dark:text-neutral-500 mb-1"><span>Time</span><span>{daysSince}/{dInt}d</span></div>
-                <div className="h-2 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden"><div className={`h-full ${overdue && dueDays != null && dueDays <= 0 ? 'bg-red-500' : 'bg-blue-600'}`} style={{ width: `${pctDays}%` }} /></div>
-              </div>
-            )}
-            <p className="text-[11px] text-neutral-400 dark:text-neutral-500 mt-2">Last: {latest ? `${new Date(latest.cleanedAt).toLocaleDateString()} @ ${latest.roundCountAtCleaning.toLocaleString()} rds` : `Never — since ${new Date(weapon.createdAt).toLocaleDateString()} @ 0 rds`}</p>
-          </div>
 
-          <div className="mt-5">
-            <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Interval — rounds</p>
-            <div className="flex flex-wrap gap-1.5 mt-2">
-              {[250, 500, 1000].map(n => (
-                <button key={n} type="button" onClick={() => { setIntervalRounds(String(n)); setCustomRounds(false) }} className={chip(intervalRounds === String(n))}>{n}</button>
-              ))}
-              <button type="button" onClick={() => setCustomRounds(v => !v)} className={chip(customRounds)}>Custom</button>
-              <button type="button" onClick={() => { setIntervalRounds(''); setCustomRounds(false) }} className={chip(intervalRounds === '')}>None</button>
-            </div>
-            {customRounds && (
-              <input type="text" inputMode="numeric" pattern="[0-9]*" placeholder="e.g. 750" value={intervalRounds} onChange={e => setIntervalRounds(e.target.value.replace(/\D/g, ''))} className="mt-2 w-32 px-2 py-1 border rounded text-sm" />
-            )}
-          </div>
-
-          <div className="mt-4">
-            <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Interval — time</p>
-            <div className="flex flex-wrap gap-1.5 mt-2">
-              {[30, 90, 180, 365].map(n => (
-                <button key={n} type="button" onClick={() => { setIntervalDays(String(n)); setCustomDays(false) }} className={chip(intervalDays === String(n))}>{n}d</button>
-              ))}
-              <button type="button" onClick={() => setCustomDays(v => !v)} className={chip(customDays)}>Custom</button>
-              <button type="button" onClick={() => { setIntervalDays(''); setCustomDays(false) }} className={chip(intervalDays === '')}>None</button>
-            </div>
-            {customDays && (
-              <input type="text" inputMode="numeric" pattern="[0-9]*" placeholder="e.g. 60" value={intervalDays} onChange={e => setIntervalDays(e.target.value.replace(/\D/g, ''))} className="mt-2 w-32 px-2 py-1 border rounded text-sm" />
-            )}
-            <p className="text-[11px] text-neutral-400 dark:text-neutral-500 mt-1">Quick chips: 30d / 90d (3mo) / 180d / 365d</p>
-          </div>
-
-          <div className="mt-5 pt-5 border-t border-neutral-100 dark:border-neutral-800">
-            <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Log a cleaning</p>
-            <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-1">Records a cleaning now at <span className="font-semibold">{totalRounds.toLocaleString()} RDS</span>.</p>
-            <input type="text" placeholder="Note (optional)" value={note} onChange={e => setNote(e.target.value)} className="mt-2 w-full px-3 py-2 border rounded-lg text-sm" />
-            <button type="button" onClick={logNow} disabled={logging} className="mt-2 w-full px-4 py-3 bg-blue-600 text-white rounded-xl text-base font-semibold hover:bg-blue-700 disabled:opacity-40 cursor-pointer">{logging ? 'Logging…' : 'Log Cleaning'}</button>
-          </div>
-
-          {cleanings.length > 0 && (
-            <div className="mt-5">
-              <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">History ({cleanings.length})</p>
-              <div className="mt-2 max-h-40 overflow-y-auto rounded-xl border border-neutral-200 dark:border-neutral-700 divide-y divide-neutral-100 dark:divide-neutral-800">
-                {cleanings.map(c => (
-                  <HistoryRow key={c.id}
-                    date={new Date(c.cleanedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
-                    chip={<span className="text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap bg-blue-600 text-white">CLEANED</span>}
-                    title={`@ ${c.roundCountAtCleaning.toLocaleString()} rds`}
-                    subtitle={c.note ?? undefined}
-                    right=""
+              {logMode === 'scheduled' && schedules.length > 0 ? (
+                <div className="flex flex-col gap-1.5">
+                  {evals.map(ev => {
+                    const s = ev.schedule
+                    const checked = selectedScheduleIds.includes(s.id)
+                    const coveredBy = coveredBySupersede.get(s.id)
+                    const supersedesNames = (s.supersedesScheduleIds ?? [])
+                      .map(id => scheduleById.get(id)?.name)
+                      .filter((n): n is string => Boolean(n))
+                    return (
+                      <label
+                        key={s.id}
+                        className={`flex items-start gap-2.5 p-2.5 rounded-lg border cursor-pointer transition-colors ${checked ? 'border-blue-500 bg-blue-50/50 dark:bg-blue-950/30' : coveredBy ? 'border-blue-200 dark:border-blue-900/50 bg-blue-50/20 dark:bg-blue-950/10' : 'border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800/60'}`}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked || Boolean(coveredBy)}
+                          disabled={!checked && Boolean(coveredBy)}
+                          onChange={() => toggleScheduleSelect(s.id)}
+                          className="mt-0.5 accent-blue-600"
+                        />
+                        <div className="flex-1 min-w-0">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="text-sm font-medium text-neutral-900 dark:text-neutral-100">{s.name}</span>
+                            {ev.isDue && (
+                              <span className={`text-[10px] px-1.5 py-0.5 rounded-full font-semibold ${ev.overdueRounds || ev.overdueDays ? 'bg-red-100 text-red-700 dark:bg-red-950 dark:text-red-300' : 'bg-amber-100 text-amber-700 dark:bg-amber-950 dark:text-amber-300'}`}>
+                                {ev.overdueRounds || ev.overdueDays ? 'Overdue' : 'Due'}
+                              </span>
+                            )}
+                            {coveredBy && !checked && (
+                              <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-blue-100 dark:bg-blue-900/50 text-blue-700 dark:text-blue-300">
+                                reset by {coveredBy}
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-[11px] text-neutral-500 dark:text-neutral-400">{triggerSummary(s)}</p>
+                          {checked && supersedesNames.length > 0 && (
+                            <p className="text-[11px] text-blue-600 dark:text-blue-400 mt-0.5">
+                              Also resets {supersedesNames.join(', ')}
+                            </p>
+                          )}
+                        </div>
+                      </label>
+                    )
+                  })}
+                </div>
+              ) : (
+                <div>
+                  <input
+                    type="text"
+                    placeholder="What did you do? (e.g. Replaced extractor, zeroed optic)"
+                    value={adhocTitle}
+                    onChange={e => setAdhocTitle(e.target.value)}
+                    className="w-full px-3 py-2 border border-neutral-200 dark:border-neutral-700 rounded-lg text-sm bg-white dark:bg-neutral-900"
                   />
-                ))}
+                </div>
+              )}
+
+              {/* Relevant instructions for selected schedules */}
+              {logMode === 'scheduled' && selectedWithInstructions.length > 0 && (
+                <div className="mt-3 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/70 p-3">
+                  <p className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-1.5">Instructions / Checklist</p>
+                  <div className="flex flex-col gap-2">
+                    {selectedWithInstructions.map(s => (
+                      <div key={s.id}>
+                        <p className="text-xs font-semibold text-neutral-800 dark:text-neutral-200">{s.name}</p>
+                        <p className="text-xs text-neutral-600 dark:text-neutral-400 whitespace-pre-wrap">{s.instructions}</p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <label className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                  Round count
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={logRounds}
+                    onChange={e => setLogRounds(e.target.value.replace(/\D/g, ''))}
+                    placeholder={String(totalRounds)}
+                    className="mt-1 w-full px-2.5 py-1.5 border border-neutral-200 dark:border-neutral-700 rounded-lg text-sm bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 tabular-nums"
+                  />
+                </label>
+                <label className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                  Date
+                  <input
+                    type="date"
+                    value={logDate}
+                    onChange={e => setLogDate(e.target.value)}
+                    className="mt-1 w-full px-2.5 py-1.5 border border-neutral-200 dark:border-neutral-700 rounded-lg text-sm bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100"
+                  />
+                </label>
+              </div>
+              <input
+                type="text"
+                placeholder="Note (optional)"
+                value={note}
+                onChange={e => setNote(e.target.value)}
+                className="mt-2 w-full px-3 py-2 border border-neutral-200 dark:border-neutral-700 rounded-lg text-sm bg-white dark:bg-neutral-900"
+              />
+              {logError && <p className="text-xs text-red-600 mt-2">{logError}</p>}
+              <button
+                type="button"
+                onClick={handleLogMaintenance}
+                disabled={logging}
+                className="mt-3 w-full px-4 py-3 bg-blue-600 text-white rounded-xl text-base font-semibold hover:bg-blue-700 disabled:opacity-40 cursor-pointer"
+              >
+                {logging ? 'Logging…' : 'Log Maintenance'}
+              </button>
+
+              {logs.length > 0 && (
+                <div className="mt-5">
+                  <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">History ({logs.length})</p>
+                  <div className="mt-2 max-h-44 overflow-y-auto rounded-xl border border-neutral-200 dark:border-neutral-700 divide-y divide-neutral-100 dark:divide-neutral-800">
+                    {logs.map(l => (
+                      <div key={l.id} className="flex items-center">
+                        <div className="flex-1 min-w-0">
+                          <HistoryRow
+                            date={new Date(l.performedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                            chip={<span className="text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap bg-blue-600 text-white">{formatMaintenanceChip(l.title)}</span>}
+                            title={`@ ${l.roundCountAtMaintenance.toLocaleString()} rds`}
+                            subtitle={l.note ?? undefined}
+                            right=""
+                          />
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => handleDeleteLog(l.id)}
+                          title="Delete log"
+                          className="px-2.5 py-2 text-xs text-neutral-400 hover:text-red-600 cursor-pointer shrink-0"
+                        >
+                          ×
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          ) : (
+            <div className="mt-4">
+              {/* 1-tap Presets */}
+              <div>
+                <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Quick Add Presets</p>
+                <div className="flex flex-wrap gap-1.5 mt-2">
+                  {MAINTENANCE_PRESETS.map(p => {
+                    const exists = schedules.some(s => s.name.toLowerCase() === p.name.toLowerCase())
+                    return (
+                      <button
+                        key={p.name}
+                        type="button"
+                        disabled={savingSched || exists}
+                        onClick={() => applyPreset(p)}
+                        className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${exists ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-400 dark:text-neutral-500 border-neutral-200 dark:border-neutral-700 cursor-default' : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200 border-neutral-300 dark:border-neutral-600 hover:border-blue-500 hover:text-blue-600 cursor-pointer'}`}
+                      >
+                        {exists ? `✓ ${p.label}` : `+ ${p.label}`}
+                      </button>
+                    )
+                  })}
+                  <button
+                    type="button"
+                    onClick={openNewScheduleEditor}
+                    className="px-2.5 py-1 rounded-full text-xs border border-dashed border-neutral-400 dark:border-neutral-500 text-neutral-700 dark:text-neutral-200 hover:border-black dark:hover:border-white cursor-pointer"
+                  >
+                    + Custom
+                  </button>
+                </div>
+              </div>
+
+              {schedError && !editorOpen && <p className="text-xs text-red-600 mt-2">{schedError}</p>}
+
+              {/* Schedule Editor Form */}
+              {editorOpen && (
+                <div className="mt-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 p-4">
+                  <div className="flex items-center justify-between mb-3">
+                    <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-200 uppercase tracking-wide">
+                      {editingScheduleId != null ? 'Edit Schedule' : 'New Schedule'}
+                    </p>
+                    <button type="button" onClick={() => setEditorOpen(false)} className="text-xs text-neutral-400 hover:text-neutral-700 cursor-pointer">Cancel</button>
+                  </div>
+
+                  <label className="block text-xs text-neutral-500 dark:text-neutral-400">
+                    Name
+                    <input
+                      type="text"
+                      placeholder="e.g. Field Clean, Deep Clean, Recoil Spring"
+                      value={schedName}
+                      onChange={e => setSchedName(e.target.value)}
+                      className="mt-1 w-full px-3 py-1.5 border border-neutral-200 dark:border-neutral-700 rounded-lg text-sm bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100"
+                    />
+                  </label>
+
+                  <label className="mt-3 flex items-center gap-2 text-sm text-neutral-700 dark:text-neutral-200 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={schedAfterFiring}
+                      onChange={e => setSchedAfterFiring(e.target.checked)}
+                      className="accent-blue-600"
+                    />
+                    <span>Due after every firing (1+ rounds since last)</span>
+                  </label>
+
+                  <div className="mt-3">
+                    <p className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Every N rounds</p>
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      {[250, 500, 1000, 5000].map(n => (
+                        <button key={n} type="button" onClick={() => { setSchedRounds(String(n)); setCustomRounds(false) }} className={chip(schedRounds === String(n) && !customRounds)}>{n.toLocaleString()}</button>
+                      ))}
+                      <button type="button" onClick={() => setCustomRounds(v => !v)} className={chip(customRounds)}>Custom</button>
+                      <button type="button" onClick={() => { setSchedRounds(''); setCustomRounds(false) }} className={chip(schedRounds === '')}>None</button>
+                    </div>
+                    {customRounds && (
+                      <input type="text" inputMode="numeric" pattern="[0-9]*" placeholder="e.g. 750" value={schedRounds} onChange={e => setSchedRounds(e.target.value.replace(/\D/g, ''))} className="mt-2 w-32 px-2 py-1 border border-neutral-200 dark:border-neutral-700 rounded text-sm bg-white dark:bg-neutral-900" />
+                    )}
+                  </div>
+
+                  <div className="mt-3">
+                    <p className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Every N days</p>
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      {[30, 90, 180, 365].map(n => (
+                        <button key={n} type="button" onClick={() => { setSchedDays(String(n)); setCustomDays(false) }} className={chip(schedDays === String(n) && !customDays)}>{n}d</button>
+                      ))}
+                      <button type="button" onClick={() => setCustomDays(v => !v)} className={chip(customDays)}>Custom</button>
+                      <button type="button" onClick={() => { setSchedDays(''); setCustomDays(false) }} className={chip(schedDays === '')}>None</button>
+                    </div>
+                    {customDays && (
+                      <input type="text" inputMode="numeric" pattern="[0-9]*" placeholder="e.g. 60" value={schedDays} onChange={e => setSchedDays(e.target.value.replace(/\D/g, ''))} className="mt-2 w-32 px-2 py-1 border border-neutral-200 dark:border-neutral-700 rounded text-sm bg-white dark:bg-neutral-900" />
+                    )}
+                  </div>
+
+                  <div className="mt-3">
+                    <p className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Starting point (before first log)</p>
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => { setSchedBaselineMode('now'); setSchedBaselineRounds(String(totalRounds)); setSchedBaselineDate(todayStr()) }}
+                        className={chip(schedBaselineMode === 'now')}
+                      >
+                        Start now ({totalRounds.toLocaleString()} rds)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSchedBaselineMode('past')}
+                        className={chip(schedBaselineMode === 'past')}
+                      >
+                        Last done in past
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSchedBaselineMode('zero')}
+                        className={chip(schedBaselineMode === 'zero')}
+                      >
+                        Count from 0 rds
+                      </button>
+                    </div>
+                    {schedBaselineMode === 'past' && (
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <label className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                          Last done at (rds)
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            placeholder="e.g. 500"
+                            value={schedBaselineRounds}
+                            onChange={e => setSchedBaselineRounds(e.target.value.replace(/\D/g, ''))}
+                            className="mt-1 w-full px-2 py-1 border border-neutral-200 dark:border-neutral-700 rounded text-sm bg-white dark:bg-neutral-900 tabular-nums"
+                          />
+                        </label>
+                        <label className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                          Date (optional)
+                          <input
+                            type="date"
+                            value={schedBaselineDate}
+                            onChange={e => setSchedBaselineDate(e.target.value)}
+                            className="mt-1 w-full px-2 py-1 border border-neutral-200 dark:border-neutral-700 rounded text-sm bg-white dark:bg-neutral-900"
+                          />
+                        </label>
+                      </div>
+                    )}
+                  </div>
+
+                  <label className="block mt-3 text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
+                    Instructions / notes
+                    <textarea
+                      rows={3}
+                      placeholder="Checklist, torque specs, lube points…"
+                      value={schedInstructions}
+                      onChange={e => setSchedInstructions(e.target.value)}
+                      className="mt-1 w-full px-3 py-2 border border-neutral-200 dark:border-neutral-700 rounded-lg text-sm font-normal normal-case bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100"
+                    />
+                  </label>
+
+                  {schedules.filter(s => s.id !== editingScheduleId).length > 0 && (
+                    <div className="mt-3">
+                      <p className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Also satisfies (logging this resets)</p>
+                      <div className="flex flex-col gap-1.5 mt-1.5">
+                        {schedules.filter(s => s.id !== editingScheduleId).map(other => (
+                          <label key={other.id} className="flex items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={schedSupersedes.includes(other.id)}
+                              onChange={() => setSchedSupersedes(prev => prev.includes(other.id) ? prev.filter(x => x !== other.id) : [...prev, other.id])}
+                              className="accent-blue-600"
+                            />
+                            <span>{other.name}</span>
+                          </label>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {schedError && <p className="text-xs text-red-600 mt-2">{schedError}</p>}
+
+                  <div className="flex gap-2 mt-4">
+                    <button type="button" onClick={() => setEditorOpen(false)} className="flex-1 px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-xs hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer">Cancel</button>
+                    <button type="button" onClick={saveSchedule} disabled={savingSched} className="flex-1 px-3 py-2 bg-black dark:bg-white text-white dark:text-black rounded-lg text-xs font-semibold hover:opacity-80 disabled:opacity-40 cursor-pointer">
+                      {savingSched ? 'Saving…' : editingScheduleId != null ? 'Update Schedule' : 'Create Schedule'}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* Existing Schedules List */}
+              <div className="mt-4">
+                {schedules.length === 0 ? (
+                  <p className="text-xs text-neutral-400 dark:text-neutral-500 text-center py-4">No maintenance schedules yet. Tap a preset above or create a custom schedule.</p>
+                ) : (
+                  <div className="flex flex-col gap-2">
+                    {schedules.map(s => {
+                      const supNames = (s.supersedesScheduleIds ?? [])
+                        .map(id => scheduleById.get(id)?.name)
+                        .filter((n): n is string => Boolean(n))
+                      return (
+                        <div key={s.id} className="rounded-lg border border-neutral-200 dark:border-neutral-700 p-3 flex items-start justify-between gap-3">
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">{s.name}</p>
+                            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">{triggerSummary(s)}</p>
+                            {supNames.length > 0 && (
+                              <p className="text-[11px] text-blue-600 dark:text-blue-400 mt-0.5">Also resets: {supNames.join(', ')}</p>
+                            )}
+                            {s.instructions && (
+                              <p className="text-[11px] text-neutral-400 dark:text-neutral-500 mt-1 line-clamp-2">{s.instructions}</p>
+                            )}
+                          </div>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button type="button" onClick={() => openEditScheduleEditor(s)} className="text-xs px-2 py-1 border border-neutral-200 dark:border-neutral-700 rounded hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer">Edit</button>
+                            <button type="button" onClick={() => deleteSchedule(s.id)} className="text-xs px-2 py-1 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 rounded hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer">Delete</button>
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                )}
               </div>
             </div>
           )}
 
-          <div className="flex gap-2 mt-6">
-            <button type="button" onClick={onClose} className="flex-1 px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer">Cancel</button>
-            <button type="button" onClick={saveIntervals} disabled={saving} className="flex-1 px-3 py-2 bg-black text-white rounded-lg text-sm hover:opacity-80 disabled:opacity-40 cursor-pointer">Save intervals</button>
+          <div className="flex justify-end mt-6">
+            <button type="button" onClick={onClose} className="px-4 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer">Done</button>
           </div>
         </div>
       </div>
@@ -3692,9 +4486,9 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
   const [error, setError] = useState('')
   const [totals, setTotals] = useState<Record<number, number>>({})
   const [totalsLoading, setTotalsLoading] = useState(true)
-  const [cleanings, setCleanings] = useState<Record<number, WeaponCleaning[]>>({})
-  const [cleaningsLoading, setCleaningsLoading] = useState(true)
-  const [cleaningWeapon, setCleaningWeapon] = useState<Weapon | null>(null)
+  const [maintenance, setMaintenance] = useState<WeaponMaintenanceSummary>({})
+  const [maintenanceLoading, setMaintenanceLoading] = useState(true)
+  const [maintWeapon, setMaintWeapon] = useState<Weapon | null>(null)
 
   useEffect(() => {
     let cancelled = false
@@ -3713,25 +4507,24 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
   }, [])
 
   useEffect(() => {
-    if (weapons.length === 0) { setCleaningsLoading(false); return }
+    if (weapons.length === 0) { setMaintenanceLoading(false); return }
     let cancelled = false
-    setCleaningsLoading(true)
-    Promise.all(weapons.map(w => apiFetch(`/weapons/${w.id}/cleanings`).then(r => r.ok ? r.json() : []).then((arr: WeaponCleaning[]) => ({ id: w.id, arr })).catch(() => ({ id: w.id, arr: [] }))))
-      .then(results => {
-        if (cancelled) return
-        const map: Record<number, WeaponCleaning[]> = {}
-        for (const r of results) map[r.id] = r.arr
-        setCleanings(map)
+    setMaintenanceLoading(true)
+    apiFetch('/weapons/maintenance-summary')
+      .then(r => (r.ok ? r.json() : {}))
+      .then((summary: WeaponMaintenanceSummary) => {
+        if (!cancelled) setMaintenance(summary ?? {})
       })
-      .finally(() => { if (!cancelled) setCleaningsLoading(false) })
+      .catch(() => {})
+      .finally(() => { if (!cancelled) setMaintenanceLoading(false) })
     return () => { cancelled = true }
   }, [weapons])
 
-  const reloadCleanings = async (weaponId: number) => {
-    const res = await apiFetch(`/weapons/${weaponId}/cleanings`)
+  const reloadMaintenance = async (weaponId: number) => {
+    const res = await apiFetch(`/weapons/${weaponId}/maintenance`)
     if (res.ok) {
-      const arr: WeaponCleaning[] = await res.json()
-      setCleanings(m => ({ ...m, [weaponId]: arr }))
+      const data: WeaponMaintenanceData = await res.json()
+      setMaintenance(m => ({ ...m, [weaponId]: data }))
     }
   }
 
@@ -3838,7 +4631,7 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                     {w.notes && <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 truncate">{w.notes}</p>}
 
                     {(() => {
-                      if (totalsLoading || cleaningsLoading || total === undefined || !(w.id in cleanings)) {
+                      if (totalsLoading || maintenanceLoading || total === undefined) {
                         return (
                           <div className="mt-3 rounded-lg border border-neutral-200 dark:border-neutral-700 p-3">
                             <div className="h-3 w-24 bg-neutral-100 dark:bg-neutral-800 animate-pulse rounded" />
@@ -3847,48 +4640,61 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                         )
                       }
                       const totalRounds = totals[w.id] ?? 0
-                      const cls = cleanings[w.id] ?? []
-                      const latest = cls[0] ?? null
-                      const baselineRounds = latest?.roundCountAtCleaning ?? 0
-                      const baselineDate = latest ? new Date(latest.cleanedAt) : new Date(w.createdAt)
-                      const roundsSince = Math.max(0, totalRounds - baselineRounds)
-                      const daysSince = Math.max(0, Math.floor((Date.now() - baselineDate.getTime()) / 86400000))
-                      const rInt = w.cleaningIntervalRounds
-                      const dInt = w.cleaningIntervalDays
-                      const hasSchedule = rInt != null || dInt != null
-                      if (!hasSchedule) {
+                      const data = maintenance[w.id] ?? { schedules: [], logs: [] }
+                      const evals = evalWeaponSchedules(w, totalRounds, data)
+                      if (evals.length === 0) {
                         return (
                           <div className="mt-3">
-                            <button onClick={() => setCleaningWeapon(w)} className="w-full text-xs px-3 py-2 border border-dashed border-neutral-300 dark:border-neutral-600 rounded-lg text-neutral-500 dark:text-neutral-400 hover:border-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300 cursor-pointer">
-                              No cleaning schedule · Set up →
+                            <button onClick={() => setMaintWeapon(w)} className="w-full text-xs px-3 py-2 border border-dashed border-neutral-300 dark:border-neutral-600 rounded-lg text-neutral-500 dark:text-neutral-400 hover:border-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300 cursor-pointer">
+                              No maintenance schedule · Set up →
                             </button>
                           </div>
                         )
                       }
-                      const dueRounds = rInt != null ? rInt - roundsSince : null
-                      const dueDays = dInt != null ? dInt - daysSince : null
-                      const overdue = (dueRounds != null && dueRounds <= 0) || (dueDays != null && dueDays <= 0)
-                      const pctRounds = rInt ? Math.min(100, Math.max(0, (roundsSince / rInt) * 100)) : 0
-                      const pctDays = dInt ? Math.min(100, Math.max(0, (daysSince / dInt) * 100)) : 0
+                      const overdueCount = evals.filter(e => e.overdueRounds || e.overdueDays).length
+                      const dueCount = evals.filter(e => e.isDue).length
+                      const hasOverdue = overdueCount > 0
+                      const hasDue = dueCount > 0
+                      const visibleEvals = evals.slice(0, 3)
+                      const extraCount = evals.length - visibleEvals.length
                       return (
-                        <div className={`mt-3 rounded-lg border p-3 ${overdue ? 'bg-red-50 border-red-200' : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'}`}>
-                          <div className="flex items-center justify-between">
-                            <span className={`text-xs font-semibold ${overdue ? 'text-red-700' : 'text-neutral-700 dark:text-neutral-300'}`}>{overdue ? 'Overdue' : 'Cleaning due'}</span>
-                            <button onClick={() => setCleaningWeapon(w)} className="text-[11px] text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 underline cursor-pointer">Manage →</button>
+                        <div className={`mt-3 rounded-lg border p-3 ${hasOverdue ? 'bg-red-50/80 dark:bg-red-950/30 border-red-200 dark:border-red-900/60' : hasDue ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60' : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'}`}>
+                          <div className="flex items-center justify-between mb-1.5">
+                            <span className={`text-xs font-semibold ${hasOverdue ? 'text-red-700 dark:text-red-300' : hasDue ? 'text-amber-700 dark:text-amber-300' : 'text-neutral-700 dark:text-neutral-300'}`}>
+                              {hasOverdue ? `${overdueCount} overdue` : hasDue ? `${dueCount} due` : 'Maintenance'}
+                            </span>
+                            <button onClick={() => setMaintWeapon(w)} className="text-[11px] text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 underline cursor-pointer">Manage →</button>
                           </div>
-                          {rInt != null && (
-                            <div className="mt-2">
-                              <div className="flex justify-between text-[11px] text-neutral-500 dark:text-neutral-400 mb-1"><span>{roundsSince}/{rInt} rds</span><span>{dueRounds! > 0 ? `${dueRounds} left` : `${Math.abs(dueRounds!)} over`}</span></div>
-                              <div className="h-1.5 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden"><div className={`h-full ${dueRounds != null && dueRounds <= 0 ? 'bg-red-500' : 'bg-neutral-900 dark:bg-neutral-100'}`} style={{ width: `${pctRounds}%` }} /></div>
-                            </div>
-                          )}
-                          {dInt != null && (
-                            <div className="mt-2">
-                              <div className="flex justify-between text-[11px] text-neutral-500 dark:text-neutral-400 mb-1"><span>{daysSince}/{dInt}d</span><span>{dueDays! > 0 ? `${dueDays}d left` : `${Math.abs(dueDays!)}d over`}</span></div>
-                              <div className="h-1.5 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden"><div className={`h-full ${dueDays != null && dueDays <= 0 ? 'bg-red-500' : 'bg-blue-600'}`} style={{ width: `${pctDays}%` }} /></div>
-                            </div>
-                          )}
-                          <p className="text-[11px] text-neutral-400 dark:text-neutral-500 mt-2">Last: {latest ? `${new Date(latest.cleanedAt).toLocaleDateString()} @ ${latest.roundCountAtCleaning.toLocaleString()} rds` : `Never`}{latest?.note ? ` · ${latest.note}` : ''}</p>
+                          <div className="flex flex-col gap-1.5">
+                            {visibleEvals.map(ev => {
+                              const isOverdue = ev.overdueRounds || ev.overdueDays
+                              return (
+                                <div key={ev.schedule.id} className="text-[11px]">
+                                  <div className="flex items-baseline justify-between gap-2">
+                                    <span className={`font-medium truncate ${isOverdue ? 'text-red-700 dark:text-red-300' : ev.dueAfterFiring ? 'text-amber-700 dark:text-amber-300' : 'text-neutral-700 dark:text-neutral-300'}`}>
+                                      {ev.schedule.name}
+                                    </span>
+                                    <span className={`shrink-0 tabular-nums ${isOverdue ? 'text-red-600 dark:text-red-400 font-semibold' : ev.dueAfterFiring ? 'text-amber-700 dark:text-amber-300 font-semibold' : 'text-neutral-500 dark:text-neutral-400'}`}>
+                                      {ev.statusLabel}
+                                    </span>
+                                  </div>
+                                  {ev.schedule.intervalRounds != null && (
+                                    <div className="mt-0.5 h-1 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden">
+                                      <div className={`h-full ${ev.overdueRounds ? 'bg-red-500' : 'bg-neutral-900 dark:bg-neutral-100'}`} style={{ width: `${ev.pctRounds}%` }} />
+                                    </div>
+                                  )}
+                                  {ev.schedule.intervalRounds == null && ev.schedule.intervalDays != null && (
+                                    <div className="mt-0.5 h-1 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden">
+                                      <div className={`h-full ${ev.overdueDays ? 'bg-red-500' : 'bg-blue-600'}`} style={{ width: `${ev.pctDays}%` }} />
+                                    </div>
+                                  )}
+                                </div>
+                              )
+                            })}
+                            {extraCount > 0 && (
+                              <p className="text-[11px] text-neutral-400 dark:text-neutral-500">+{extraCount} more schedule{extraCount !== 1 ? 's' : ''}</p>
+                            )}
+                          </div>
                         </div>
                       )
                     })()}
@@ -3897,7 +4703,7 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                       <button onClick={() => onWeaponClick(w.id)} className="text-xs px-2 py-1 border rounded cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">
                         Details
                       </button>
-                      <button onClick={() => setCleaningWeapon(w)} className="text-xs px-2 py-1 bg-blue-600 text-white rounded cursor-pointer hover:bg-blue-700">Log Cleaning</button>
+                      <button onClick={() => setMaintWeapon(w)} className="text-xs px-2 py-1 bg-blue-600 text-white rounded cursor-pointer hover:bg-blue-700">Maintenance</button>
                       <button onClick={() => startEdit(w)} className="text-xs px-2 py-1 border rounded cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">Edit</button>
                       <button onClick={() => deleteWeapon(w.id)} className="text-xs px-2 py-1 border border-red-200 text-red-600 rounded cursor-pointer hover:bg-red-50">Delete</button>
                     </div>
@@ -3908,19 +4714,19 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
           })}
         </div>
       )}
-      {cleaningWeapon && (
-        <CleaningModal
-          weapon={cleaningWeapon}
-          totalRounds={totals[cleaningWeapon.id] ?? 0}
-          cleanings={cleanings[cleaningWeapon.id] ?? []}
-          onClose={() => setCleaningWeapon(null)}
+      {maintWeapon && (
+        <MaintenanceModal
+          weapon={maintWeapon}
+          totalRounds={totals[maintWeapon.id] ?? 0}
+          maintenance={maintenance[maintWeapon.id] ?? { schedules: [], logs: [] }}
+          onClose={() => setMaintWeapon(null)}
           onSaved={async () => {
-            await reloadCleanings(cleaningWeapon.id)
+            await reloadMaintenance(maintWeapon.id)
             onRefresh()
-            const res = await apiFetch(`/weapons/${cleaningWeapon.id}`)
+            const res = await apiFetch(`/weapons/${maintWeapon.id}`)
             if (res.ok) {
               const updated: Weapon = await res.json()
-              setCleaningWeapon(updated)
+              setMaintWeapon(updated)
             }
           }}
         />
@@ -3938,25 +4744,25 @@ function WeaponDetailView({ weaponId, onBack, onRefresh }: {
 }) {
   const [weapon, setWeapon] = useState<Weapon | null>(null)
   const [history, setHistory] = useState<any>(null)
-  const [cleanings, setCleanings] = useState<WeaponCleaning[]>([])
+  const [maintenance, setMaintenance] = useState<WeaponMaintenanceData>({ schedules: [], logs: [] })
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState(false)
   const [editData, setEditData] = useState<Partial<Weapon>>({})
   const [error, setError] = useState('')
-  const [showCleaning, setShowCleaning] = useState(false)
+  const [showMaintenance, setShowMaintenance] = useState(false)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [activeAmmo, setActiveAmmo] = useState<number | null>(null)
 
   const load = useCallback(async () => {
     setLoading(true)
-    const [wRes, hRes, cRes] = await Promise.all([
+    const [wRes, hRes, mRes] = await Promise.all([
       apiFetch(`/weapons/${weaponId}`),
       apiFetch(`/weapons/${weaponId}/history`),
-      apiFetch(`/weapons/${weaponId}/cleanings`),
+      apiFetch(`/weapons/${weaponId}/maintenance`),
     ])
     if (wRes.ok) setWeapon(await wRes.json())
     if (hRes.ok) setHistory(await hRes.json())
-    if (cRes.ok) setCleanings(await cRes.json())
+    if (mRes.ok) setMaintenance(await mRes.json())
     setLoading(false)
   }, [weaponId])
 
@@ -3987,7 +4793,7 @@ function WeaponDetailView({ weaponId, onBack, onRefresh }: {
 
   type TimelineEvent =
     | { kind: 'shot'; id: string; at: string; rounds: number; ammoName: string; sessionNote: string | null }
-    | { kind: 'cleaned'; id: string; at: string; roundCount: number; note: string | null }
+    | { kind: 'maintenance'; id: string; at: string; title: string; roundCount: number; note: string | null }
 
   const practice = useMemo(() => {
     const sessions: any[] = history?.sessions ?? []
@@ -4013,11 +4819,11 @@ function WeaponDetailView({ weaponId, onBack, onRefresh }: {
         events.push({ kind: 'shot', id: `shot-${st.id}`, at: st.occurredAt, rounds: st.rounds, ammoName: st.ammoName, sessionNote: s.note ?? null })
       }
     }
-    for (const c of cleanings) {
-      events.push({ kind: 'cleaned', id: `clean-${c.id}`, at: c.cleanedAt, roundCount: c.roundCountAtCleaning, note: c.note })
+    for (const l of maintenance.logs) {
+      events.push({ kind: 'maintenance', id: `maint-${l.id}`, at: l.performedAt, title: l.title, roundCount: l.roundCountAtMaintenance, note: l.note })
     }
     return events.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
-  }, [history, cleanings])
+  }, [history, maintenance.logs])
 
 
   const weeks = useMemo(() => {
@@ -4052,15 +4858,10 @@ function WeaponDetailView({ weaponId, onBack, onRefresh }: {
   const initial: number = weapon.initialRounds ?? history?.weapon?.initialRounds ?? 0
   const tracked = Math.max(0, total - initial)
 
-  const latest = cleanings[0] ?? null
-  const baselineRounds = latest?.roundCountAtCleaning ?? 0
-  const baselineDate = latest ? new Date(latest.cleanedAt) : new Date(weapon.createdAt)
-  const roundsSince = Math.max(0, total - baselineRounds)
-  const daysSince = Math.max(0, Math.floor((Date.now() - baselineDate.getTime()) / 86400000))
-  const rInt = weapon.cleaningIntervalRounds
-  const dInt = weapon.cleaningIntervalDays
-  const hasSchedule = rInt != null || dInt != null
-  const overdue = hasSchedule && ((rInt != null && rInt - roundsSince <= 0) || (dInt != null && dInt - daysSince <= 0))
+  const scheduleEvals = evalWeaponSchedules(weapon, total, maintenance)
+  const anyOverdue = scheduleEvals.some(e => e.overdueRounds || e.overdueDays)
+  const anyDue = scheduleEvals.some(e => e.isDue)
+  const dueCount = scheduleEvals.filter(e => e.isDue).length
 
   const byAmmoType: any[] = history?.byAmmoType ?? []
 
@@ -4083,14 +4884,6 @@ function WeaponDetailView({ weaponId, onBack, onRefresh }: {
     if (ageDays <= 90) return { dot: 'bg-amber-400', text: `Recent · ${practice.last90.toLocaleString()} rds in 90d · last shot ${coarseTime(practice.lastShot)}` }
     return { dot: 'bg-neutral-300', text: `Idle · last shot ${coarseTime(practice.lastShot)}` }
   })()
-
-  const cleaningStatus = !hasSchedule
-    ? 'Set up'
-    : overdue
-      ? 'Overdue'
-      : rInt != null
-        ? `${(rInt - roundsSince).toLocaleString()} rds left`
-        : `${(dInt! - daysSince).toLocaleString()}d left`
 
   return (
     <div>
@@ -4166,23 +4959,46 @@ function WeaponDetailView({ weaponId, onBack, onRefresh }: {
                   </div>
                 ))}
               </div>
-            {/* Cleaning */}
-            <div onClick={() => setShowCleaning(true)} className="mt-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 px-3 py-2.5 cursor-pointer hover:bg-neutral-100 dark:hover:bg-neutral-700/60 transition-colors">
-              <div className="flex justify-between items-baseline text-xs mb-1.5">
-                <span className="text-neutral-500 dark:text-neutral-400">{cleanings.length > 0 ? `Last cleaned ${daysSince}d ago` : 'Never cleaned yet'}</span>
-                <span className={`font-semibold shrink-0 ml-2 ${overdue ? 'text-red-600' : 'text-neutral-700 dark:text-neutral-300'}`}>{cleaningStatus} →</span>
+            {/* Maintenance */}
+            <div onClick={() => setShowMaintenance(true)} className={`mt-4 rounded-xl border px-3.5 py-3 cursor-pointer transition-colors ${anyOverdue ? 'border-red-200 dark:border-red-900/60 bg-red-50/60 dark:bg-red-950/25 hover:bg-red-50 dark:hover:bg-red-950/40' : anyDue ? 'border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/25 hover:bg-amber-50 dark:hover:bg-amber-950/40' : 'border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700/60'}`}>
+              <div className="flex justify-between items-baseline text-xs mb-2">
+                <span className="font-semibold text-neutral-700 dark:text-neutral-200 uppercase tracking-wide text-[11px]">Maintenance</span>
+                <span className={`font-semibold shrink-0 ml-2 ${anyOverdue ? 'text-red-600 dark:text-red-400' : anyDue ? 'text-amber-700 dark:text-amber-300' : 'text-neutral-600 dark:text-neutral-300'}`}>
+                  {scheduleEvals.length === 0 ? 'Set up →' : anyDue ? `${dueCount} due · Manage →` : 'Manage →'}
+                </span>
               </div>
-              {hasSchedule ? (
-                <>
-                  <div className="flex justify-between text-[11px] text-neutral-500 dark:text-neutral-400 mb-1 tabular-nums">
-                    <span>{rInt != null ? `${roundsSince.toLocaleString()}/${rInt.toLocaleString()} rds` : `${daysSince}/${dInt}d`}</span>
-                  </div>
-                  <div className="h-1.5 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden">
-                    <div className={`h-full ${overdue ? 'bg-red-500' : 'bg-neutral-900 dark:bg-neutral-100'}`} style={{ width: `${Math.min(100, Math.max(0, (rInt != null ? roundsSince / rInt : daysSince / (dInt ?? 1)) * 100))}%` }} />
-                  </div>
-                </>
+              {scheduleEvals.length > 0 ? (
+                <div className="flex flex-col gap-2">
+                  {scheduleEvals.map(ev => {
+                    const isOverdue = ev.overdueRounds || ev.overdueDays
+                    return (
+                      <div key={ev.schedule.id}>
+                        <div className="flex justify-between items-baseline text-xs gap-2">
+                          <span className="font-medium text-neutral-800 dark:text-neutral-200 truncate">{ev.schedule.name}</span>
+                          <span className={`text-[11px] shrink-0 tabular-nums ${isOverdue ? 'text-red-600 dark:text-red-400 font-semibold' : ev.dueAfterFiring ? 'text-amber-700 dark:text-amber-300 font-semibold' : 'text-neutral-500 dark:text-neutral-400'}`}>
+                            {ev.statusLabel}
+                          </span>
+                        </div>
+                        {ev.schedule.intervalRounds != null && (
+                          <div className="mt-1">
+                            <div className="h-1.5 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden">
+                              <div className={`h-full ${ev.overdueRounds ? 'bg-red-500' : 'bg-neutral-900 dark:bg-neutral-100'}`} style={{ width: `${ev.pctRounds}%` }} />
+                            </div>
+                          </div>
+                        )}
+                        {ev.schedule.intervalDays != null && (
+                          <div className="mt-1">
+                            <div className="h-1.5 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden">
+                              <div className={`h-full ${ev.overdueDays ? 'bg-red-500' : 'bg-blue-600'}`} style={{ width: `${ev.pctDays}%` }} />
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    )
+                  })}
+                </div>
               ) : (
-                <p className="text-[11px] text-neutral-500 dark:text-neutral-400">No cleaning schedule · tap to set up</p>
+                <p className="text-[11px] text-neutral-500 dark:text-neutral-400">No maintenance schedule · tap to set up</p>
               )}
             </div>
             </div>
@@ -4247,13 +5063,13 @@ function WeaponDetailView({ weaponId, onBack, onRefresh }: {
         </div>
       </div>
 
-      {/* History — shots and cleanings, newest first */}
+      {/* History — shots and maintenance, newest first */}
       <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-3">
         History
       </h3>
       {timeline.length === 0 ? (
         <div className="rounded-xl border border-dashed border-neutral-200 dark:border-neutral-700 p-8 text-center">
-          <p className="text-neutral-400 dark:text-neutral-500 text-sm">No history yet — shots and cleanings will appear here.</p>
+          <p className="text-neutral-400 dark:text-neutral-500 text-sm">No history yet — shots and maintenance will appear here.</p>
         </div>
       ) : (
         <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden shadow-sm divide-y divide-neutral-100 dark:divide-neutral-800">
@@ -4270,7 +5086,7 @@ function WeaponDetailView({ weaponId, onBack, onRefresh }: {
             ) : (
               <HistoryRow key={e.id}
                 date={date}
-                chip={<span className="text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap bg-blue-600 text-white">CLEANED</span>}
+                chip={<span className="text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap bg-blue-600 text-white">{formatMaintenanceChip(e.title)}</span>}
                 title={`@ ${e.roundCount.toLocaleString()} rds`}
                 subtitle={e.note ?? undefined}
                 right=""
@@ -4280,15 +5096,15 @@ function WeaponDetailView({ weaponId, onBack, onRefresh }: {
         </div>
       )}
 
-      {showCleaning && (
-        <CleaningModal
+      {showMaintenance && (
+        <MaintenanceModal
           weapon={weapon}
           totalRounds={total}
-          cleanings={cleanings}
-          onClose={() => setShowCleaning(false)}
+          maintenance={maintenance}
+          onClose={() => setShowMaintenance(false)}
           onSaved={async () => {
-            const res = await apiFetch(`/weapons/${weaponId}/cleanings`)
-            if (res.ok) setCleanings(await res.json())
+            const res = await apiFetch(`/weapons/${weaponId}/maintenance`)
+            if (res.ok) setMaintenance(await res.json())
             onRefresh()
             const wRes = await apiFetch(`/weapons/${weaponId}`)
             if (wRes.ok) setWeapon(await wRes.json())
@@ -4524,8 +5340,8 @@ function LastBackupWidget({ onOpen }: { onOpen: () => void }) {
   )
 }
 
-function InventoryDashboard({ inventory, weapons, totals, cleanings, activeSession, stagedPacks, lastEnded, pastCount, sessionDates, onResume, onStartPack, onReviewPacks, onViewRange, onViewBackup, onCaliberClick, onWeaponClick, onViewAmmo, onViewWeapons }: {
-  inventory: InventoryItem[]; weapons: Weapon[]; totals: Record<number, number>; cleanings: Record<number, WeaponCleaning[]>
+function InventoryDashboard({ inventory, weapons, totals, maintenance, activeSession, stagedPacks, lastEnded, pastCount, sessionDates, onResume, onStartPack, onReviewPacks, onViewRange, onViewBackup, onCaliberClick, onWeaponClick, onViewAmmo, onViewWeapons }: {
+  inventory: InventoryItem[]; weapons: Weapon[]; totals: Record<number, number>; maintenance: WeaponMaintenanceSummary
   activeSession: RangeDaySession | null
   stagedPacks: { id: number; note: string | null }[]
   lastEnded: { id: number; note: string | null; startedAt: string | null; endedAt: string | null } | null
@@ -4560,22 +5376,10 @@ function InventoryDashboard({ inventory, weapons, totals, cleanings, activeSessi
     }
     return best
   }, [inventory])
-  const cleaningDue = useMemo(() => {
-    let c = 0
-    for (const w of weapons) {
-      const total = totals[w.id] ?? 0
-      const cls = cleanings[w.id] ?? []
-      const latest = cls[0] ?? null
-      const baselineRounds = latest?.roundCountAtCleaning ?? 0
-      const baselineDate = latest ? new Date(latest.cleanedAt) : new Date(w.createdAt)
-      const roundsSince = Math.max(0, total - baselineRounds)
-      const daysSince = Math.max(0, Math.floor((Date.now() - baselineDate.getTime()) / 86400000))
-      const rInt = w.cleaningIntervalRounds
-      const dInt = w.cleaningIntervalDays
-      if ((rInt != null && rInt - roundsSince <= 0) || (dInt != null && dInt - daysSince <= 0)) c++
-    }
-    return c
-  }, [weapons, totals, cleanings])
+  const maintenanceDue = useMemo(
+    () => countWeaponsMaintenanceDue(weapons, totals, maintenance),
+    [weapons, totals, maintenance],
+  )
 
   return (
     <div>
@@ -4603,11 +5407,11 @@ function InventoryDashboard({ inventory, weapons, totals, cleanings, activeSessi
           <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Guns</p>
           <div className="flex items-center gap-2 mt-0.5">
             <p className="text-2xl font-bold tabular-nums">{weapons.length}</p>
-            {cleaningDue > 0 && (
+            {maintenanceDue > 0 && (
               <>
                 <span className="w-px h-6 bg-neutral-200 dark:bg-neutral-700 shrink-0" aria-hidden="true" />
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900 rounded-lg px-2 py-1">
-                  <TabIcon name="alert" size={14} /> {cleaningDue} to clean
+                  <TabIcon name="alert" size={14} /> {maintenanceDue} maintenance due
                 </span>
               </>
             )}
@@ -4996,7 +5800,7 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
     a.click()
     a.remove()
     URL.revokeObjectURL(url)
-    setStatus(`Exported ${data.weapons?.length ?? 0} weapons, ${data.ammoTypes?.length ?? 0} ammo types, ${data.weaponCleanings?.length ?? 0} cleanings, ${data.ammoTransactions?.length ?? 0} transactions`)
+    setStatus(`Exported ${data.weapons?.length ?? 0} weapons, ${data.weaponMaintenanceSchedules?.length ?? 0} maintenance schedules, ${data.weaponMaintenanceLogs?.length ?? 0} maintenance logs, ${data.ammoTypes?.length ?? 0} ammo types, ${data.ammoTransactions?.length ?? 0} transactions`)
     recordBackup('export', `${data.weapons?.length ?? 0} guns · ${data.ammoTypes?.length ?? 0} types · ${data.ammoTransactions?.length ?? 0} transactions`)
   }
 
@@ -5026,7 +5830,7 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
     const d = await res.json().catch(() => ({}))
     setBusy(false)
     if (!res.ok) { setStatus(d.error || 'Import failed'); return }
-    setStatus(`Imported — weapons: ${d.imported?.weapons ?? 0}, ammoTypes: ${d.imported?.ammoTypes ?? 0}, cleanings: ${d.imported?.weaponCleanings ?? 0}, sessions: ${d.imported?.rangeDaySessions ?? 0}, txs: ${d.imported?.transactions ?? 0} (${mode})`)
+    setStatus(`Imported — weapons: ${d.imported?.weapons ?? 0}, schedules: ${d.imported?.weaponMaintenanceSchedules ?? 0}, maint logs: ${d.imported?.weaponMaintenanceLogs ?? 0}, ammoTypes: ${d.imported?.ammoTypes ?? 0}, sessions: ${d.imported?.rangeDaySessions ?? 0}, txs: ${d.imported?.transactions ?? 0} (${mode})`)
     setPreview(null)
     if (fileRef.current) fileRef.current.value = ''
     recordBackup('import', `restored ${d.imported?.weapons ?? 0} guns · ${d.imported?.ammoTypes ?? 0} types (${mode})`)
@@ -5036,11 +5840,11 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
   return (
     <div className="max-w-2xl">
       <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Backup & Restore</h3>
-      <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">Export a versioned JSON backup to move to a new phone/app, then restore it into another account. Includes weapons, cleanings (history), ammo types, transactions, range days — prices stored as dollars.</p>
+      <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">Export a versioned JSON backup to move to a new phone/app, then restore it into another account. Includes weapons, maintenance schedules &amp; logs, ammo types, transactions, range days — prices stored as dollars.</p>
 
       <div className="mt-6 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5">
         <h4 className="text-sm font-semibold">Export</h4>
-        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Downloads <span className="font-mono">ay-armory-backup-YYYY-MM-DD.json</span> (version 1, includes cleaning history for export).</p>
+        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Downloads <span className="font-mono">ay-armory-backup-YYYY-MM-DD.json</span> (version 1, includes maintenance schedules &amp; history).</p>
         <button onClick={handleExport} className="mt-3 px-4 py-2 bg-black text-white rounded-lg text-sm hover:opacity-80 cursor-pointer">Download Backup JSON</button>
       </div>
 
@@ -5061,7 +5865,13 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
         {preview && (
           <div className="mt-3 rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 p-3 text-xs">
             <p className="font-semibold">Preview — v{preview.version} exported {preview.exportedAt ? new Date(preview.exportedAt).toLocaleString() : ''}</p>
-            <p className="text-neutral-500 dark:text-neutral-400 mt-1">{preview.weapons?.length ?? 0} weapons · {preview.weaponCleanings?.length ?? 0} cleanings · {preview.ammoTypes?.length ?? 0} ammo types · {preview.ammoTransactions?.length ?? 0} transactions · {preview.rangeDaySessions?.length ?? 0} range days</p>
+            <p className="text-neutral-500 dark:text-neutral-400 mt-1">
+              {preview.weapons?.length ?? 0} weapons ·{' '}
+              {Array.isArray(preview.weaponMaintenanceSchedules)
+                ? `${preview.weaponMaintenanceSchedules.length} schedules · ${preview.weaponMaintenanceLogs?.length ?? 0} maint logs`
+                : `${preview.weaponCleanings?.length ?? 0} cleanings`}{' '}
+              · {preview.ammoTypes?.length ?? 0} ammo types · {preview.ammoTransactions?.length ?? 0} transactions · {preview.rangeDaySessions?.length ?? 0} range days
+            </p>
             <button onClick={handleImport} disabled={busy} className="mt-3 w-full px-4 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 disabled:opacity-40 cursor-pointer">{busy ? 'Importing…' : `Import as ${mode}`}</button>
           </div>
         )}
@@ -5232,7 +6042,7 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
       .catch(() => {})
   }, [txRefreshKey, activeSession])
   const [weaponTotals, setWeaponTotals] = useState<Record<number, number>>({})
-  const [weaponCleanings, setWeaponCleanings] = useState<Record<number, WeaponCleaning[]>>({})
+  const [weaponMaintenance, setWeaponMaintenance] = useState<WeaponMaintenanceSummary>({})
 
   // Derive the current CaliberGroup from live inventory so balance cards stay
   // up to date whenever loadInventory() resolves after a quick action.
@@ -5297,15 +6107,14 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
   }, [weapons.length])
 
   useEffect(() => {
-    if (weapons.length === 0) return
+    if (weapons.length === 0) { setWeaponMaintenance({}); return }
     let cancelled = false
-    Promise.all(weapons.map(w => apiFetch(`/weapons/${w.id}/cleanings`).then(r => r.ok ? r.json() : []).then((arr: WeaponCleaning[]) => ({ id: w.id, arr })).catch(() => ({ id: w.id, arr: [] as WeaponCleaning[] }))))
-      .then(results => {
-        if (cancelled) return
-        const m: Record<number, WeaponCleaning[]> = {}
-        for (const r of results) m[r.id] = r.arr
-        setWeaponCleanings(m)
+    apiFetch('/weapons/maintenance-summary')
+      .then(r => r.ok ? r.json() : {})
+      .then((summary: WeaponMaintenanceSummary) => {
+        if (!cancelled) setWeaponMaintenance(summary ?? {})
       })
+      .catch(() => {})
     return () => { cancelled = true }
   }, [weapons])
 
@@ -5368,20 +6177,10 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
     onRangeDayStart(session)
   }
 
-  const gunsDue = useMemo(() => {
-    let c = 0
-    for (const w of weapons) {
-      const total = weaponTotals[w.id] ?? 0
-      const cls = weaponCleanings[w.id] ?? []
-      const latest = cls[0] ?? null
-      const baselineRounds = latest?.roundCountAtCleaning ?? 0
-      const baselineDate = latest ? new Date(latest.cleanedAt) : new Date(w.createdAt)
-      const roundsSince = Math.max(0, total - baselineRounds)
-      const daysSince = Math.max(0, Math.floor((Date.now() - baselineDate.getTime()) / 86400000))
-      if ((w.cleaningIntervalRounds != null && w.cleaningIntervalRounds - roundsSince <= 0) || (w.cleaningIntervalDays != null && w.cleaningIntervalDays - daysSince <= 0)) c++
-    }
-    return c
-  }, [weapons, weaponTotals, weaponCleanings])
+  const gunsDue = useMemo(
+    () => countWeaponsMaintenanceDue(weapons, weaponTotals, weaponMaintenance),
+    [weapons, weaponTotals, weaponMaintenance],
+  )
 
   return (
     <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950">
@@ -5455,7 +6254,7 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
               inventory={inventory}
               weapons={weapons}
               totals={weaponTotals}
-              cleanings={weaponCleanings}
+              maintenance={weaponMaintenance}
               activeSession={activeSession}
               stagedPacks={stagedPacks}
               lastEnded={lastEnded}
