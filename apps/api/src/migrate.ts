@@ -94,6 +94,36 @@ export async function ensureSchema(): Promise<void> {
     )`),
   )
 
+  // Weapon magazines & accessories (additive).
+  await db.execute(
+    sql.raw(`CREATE TABLE IF NOT EXISTS "weapon_magazines" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "weapon_id" integer NOT NULL,
+      "user_id" integer NOT NULL,
+      "quantity" integer DEFAULT 1 NOT NULL,
+      "capacity" integer,
+      "brand" text,
+      "notes" text,
+      "created_at" timestamp DEFAULT now() NOT NULL,
+      "updated_at" timestamp DEFAULT now() NOT NULL
+    )`),
+  )
+  await db.execute(
+    sql.raw(`CREATE TABLE IF NOT EXISTS "weapon_accessories" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "user_id" integer NOT NULL,
+      "weapon_id" integer,
+      "category" text NOT NULL,
+      "name" text NOT NULL,
+      "brand" text,
+      "serial_number" text,
+      "battery_type" text,
+      "notes" text,
+      "created_at" timestamp DEFAULT now() NOT NULL,
+      "updated_at" timestamp DEFAULT now() NOT NULL
+    )`),
+  )
+
   // Foreign keys (kept out of the baseline migration file because the
   // migrator splits statements on semicolons; these run as single statements).
   for (const ddl of FK_CONSTRAINTS) {
@@ -189,5 +219,9 @@ const FK_CONSTRAINTS = [
   `ALTER TABLE "weapon_maintenance_logs" ADD CONSTRAINT "weapon_maintenance_logs_weapon_id_weapons_id_fk" FOREIGN KEY ("weapon_id") REFERENCES "public"."weapons"("id") ON DELETE cascade ON UPDATE no action`,
   `ALTER TABLE "weapon_maintenance_logs" ADD CONSTRAINT "weapon_maintenance_logs_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action`,
   `ALTER TABLE "weapon_maintenance_logs" ADD CONSTRAINT "weapon_maintenance_logs_schedule_id_weapon_maintenance_schedules_id_fk" FOREIGN KEY ("schedule_id") REFERENCES "public"."weapon_maintenance_schedules"("id") ON DELETE set null ON UPDATE no action`,
+  `ALTER TABLE "weapon_magazines" ADD CONSTRAINT "weapon_magazines_weapon_id_weapons_id_fk" FOREIGN KEY ("weapon_id") REFERENCES "public"."weapons"("id") ON DELETE cascade ON UPDATE no action`,
+  `ALTER TABLE "weapon_magazines" ADD CONSTRAINT "weapon_magazines_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action`,
+  `ALTER TABLE "weapon_accessories" ADD CONSTRAINT "weapon_accessories_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action`,
+  `ALTER TABLE "weapon_accessories" ADD CONSTRAINT "weapon_accessories_weapon_id_weapons_id_fk" FOREIGN KEY ("weapon_id") REFERENCES "public"."weapons"("id") ON DELETE set null ON UPDATE no action`,
   `ALTER TABLE "weapons" ADD CONSTRAINT "weapons_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action`,
 ]

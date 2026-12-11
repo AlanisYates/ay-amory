@@ -130,3 +130,29 @@ export const weaponMaintenanceLogs = pgTable('weapon_maintenance_logs', {
   legacyCleaningId: integer('legacy_cleaning_id'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 })
+
+export const weaponMagazines = pgTable('weapon_magazines', {
+  id: serial('id').primaryKey(),
+  weaponId: integer('weapon_id').notNull().references(() => weapons.id, { onDelete: 'cascade' }),
+  userId: integer('user_id').notNull().references(() => users.id),
+  quantity: integer('quantity').default(1).notNull(),
+  capacity: integer('capacity'),
+  brand: text('brand'),
+  notes: text('notes'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+})
+
+export const weaponAccessories = pgTable('weapon_accessories', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').notNull().references(() => users.id),
+  weaponId: integer('weapon_id').references(() => weapons.id, { onDelete: 'set null' }),
+  category: text('category').notNull(), // optic | holster | light | sling | suppressor | part | other
+  name: text('name').notNull(),
+  brand: text('brand'),
+  serialNumber: text('serial_number'),
+  batteryType: text('battery_type'),
+  notes: text('notes'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+})
