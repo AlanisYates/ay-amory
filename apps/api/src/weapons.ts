@@ -125,6 +125,18 @@ weapons.post('/:id/maintenance/schedules', async (c) => {
   }
 
   const instructions = typeof body.instructions === 'string' && body.instructions.trim() ? body.instructions.trim() : null
+  let baselineRounds: number | null = null
+  if (body.baselineRounds !== undefined && body.baselineRounds !== null && body.baselineRounds !== '') {
+    const n = Number(body.baselineRounds)
+    if (!Number.isFinite(n) || n < 0) return c.json({ error: 'baselineRounds must be a non-negative number' }, 400)
+    baselineRounds = Math.floor(n)
+  }
+  let baselineAt: Date | null = null
+  if (body.baselineAt !== undefined && body.baselineAt !== null && body.baselineAt !== '') {
+    const d = new Date(body.baselineAt)
+    if (isNaN(d.getTime())) return c.json({ error: 'Invalid baselineAt' }, 400)
+    baselineAt = d
+  }
   const sortOrder = body.sortOrder != null && Number.isFinite(Number(body.sortOrder))
     ? Math.floor(Number(body.sortOrder))
     : existing.length
@@ -137,6 +149,8 @@ weapons.post('/:id/maintenance/schedules', async (c) => {
     intervalRounds,
     intervalDays,
     instructions,
+    baselineRounds,
+    baselineAt,
     supersedesScheduleIds,
     sortOrder,
   })
@@ -185,6 +199,24 @@ weapons.patch('/:id/maintenance/schedules/:scheduleId', async (c) => {
   }
   if (body.instructions !== undefined) {
     patch.instructions = typeof body.instructions === 'string' && body.instructions.trim() ? body.instructions.trim() : null
+  }
+  if (body.baselineRounds !== undefined) {
+    if (body.baselineRounds === null || body.baselineRounds === '') {
+      patch.baselineRounds = null
+    } else {
+      const n = Number(body.baselineRounds)
+      if (!Number.isFinite(n) || n < 0) return c.json({ error: 'baselineRounds must be a non-negative number' }, 400)
+      patch.baselineRounds = Math.floor(n)
+    }
+  }
+  if (body.baselineAt !== undefined) {
+    if (body.baselineAt === null || body.baselineAt === '') {
+      patch.baselineAt = null
+    } else {
+      const d = new Date(body.baselineAt)
+      if (isNaN(d.getTime())) return c.json({ error: 'Invalid baselineAt' }, 400)
+      patch.baselineAt = d
+    }
   }
   if (body.sortOrder !== undefined) {
     const n = Number(body.sortOrder)

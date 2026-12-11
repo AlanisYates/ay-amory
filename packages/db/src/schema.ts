@@ -109,6 +109,8 @@ export const weaponMaintenanceSchedules = pgTable('weapon_maintenance_schedules'
   intervalRounds: integer('interval_rounds'),
   intervalDays: integer('interval_days'),
   instructions: text('instructions'),
+  baselineRounds: integer('baseline_rounds'),
+  baselineAt: timestamp('baseline_at'),
   supersedesScheduleIds: json('supersedes_schedule_ids').$type<number[]>().default([]).notNull(),
   sortOrder: integer('sort_order').default(0).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),

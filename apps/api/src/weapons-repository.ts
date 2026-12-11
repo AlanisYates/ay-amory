@@ -145,6 +145,8 @@ export type CreateMaintenanceScheduleData = {
   intervalRounds?: number | null
   intervalDays?: number | null
   instructions?: string | null
+  baselineRounds?: number | null
+  baselineAt?: Date | null
   supersedesScheduleIds?: number[]
   sortOrder?: number
 }
@@ -155,6 +157,8 @@ export type UpdateMaintenanceScheduleData = {
   intervalRounds?: number | null
   intervalDays?: number | null
   instructions?: string | null
+  baselineRounds?: number | null
+  baselineAt?: Date | null
   supersedesScheduleIds?: number[]
   sortOrder?: number
 }
@@ -222,7 +226,10 @@ export function expandSatisfiedScheduleIds(
  * total rounds fired, and maintenance logs.
  */
 export function computeScheduleStatus(
-  schedule: Pick<WeaponMaintenanceSchedule, 'id' | 'afterFiring' | 'intervalRounds' | 'intervalDays'>,
+  schedule: Pick<WeaponMaintenanceSchedule, 'id' | 'afterFiring' | 'intervalRounds' | 'intervalDays'> & {
+    baselineRounds?: number | null
+    baselineAt?: Date | string | null
+  },
   weaponCreatedAt: Date | string,
   totalRounds: number,
   logs: Pick<WeaponMaintenanceLog, 'id' | 'scheduleId' | 'satisfiedScheduleIds' | 'performedAt' | 'roundCountAtMaintenance'>[],
@@ -243,8 +250,12 @@ export function computeScheduleStatus(
     }
   }
 
-  const baselineRounds = latestLog?.roundCountAtMaintenance ?? 0
-  const baselineDate = latestLog ? new Date(latestLog.performedAt) : new Date(weaponCreatedAt)
+  const baselineRounds = latestLog?.roundCountAtMaintenance ?? schedule.baselineRounds ?? 0
+  const baselineDate = latestLog
+    ? new Date(latestLog.performedAt)
+    : schedule.baselineAt
+      ? new Date(schedule.baselineAt)
+      : new Date(weaponCreatedAt)
   const roundsSince = Math.max(0, totalRounds - baselineRounds)
   const daysSince = Math.max(0, Math.floor((nowMs - baselineDate.getTime()) / 86400000))
   const dueAfterFiring = Boolean(schedule.afterFiring) && roundsSince >= 1
@@ -463,6 +474,8 @@ export const weaponsRepository = {
         intervalRounds: data.intervalRounds ?? null,
         intervalDays: data.intervalDays ?? null,
         instructions: data.instructions ?? null,
+        baselineRounds: data.baselineRounds ?? null,
+        baselineAt: data.baselineAt ?? null,
         supersedesScheduleIds: data.supersedesScheduleIds ?? [],
         sortOrder: data.sortOrder ?? 0,
         createdAt: now,
@@ -484,6 +497,8 @@ export const weaponsRepository = {
     if (data.intervalRounds !== undefined) patch.intervalRounds = data.intervalRounds
     if (data.intervalDays !== undefined) patch.intervalDays = data.intervalDays
     if (data.instructions !== undefined) patch.instructions = data.instructions
+    if (data.baselineRounds !== undefined) patch.baselineRounds = data.baselineRounds
+    if (data.baselineAt !== undefined) patch.baselineAt = data.baselineAt
     if (data.supersedesScheduleIds !== undefined) patch.supersedesScheduleIds = data.supersedesScheduleIds
     if (data.sortOrder !== undefined) patch.sortOrder = data.sortOrder
 

@@ -81,6 +81,8 @@ type WeaponMaintenanceSchedule = {
   name: string; afterFiring: boolean
   intervalRounds: number | null; intervalDays: number | null
   instructions: string | null
+  baselineRounds: number | null
+  baselineAt: string | null
   supersedesScheduleIds: number[]
   sortOrder: number
   createdAt: string; updatedAt: string
@@ -130,8 +132,12 @@ function evalScheduleStatus(
     const tBest = new Date(latestLog.performedAt).getTime()
     if (tCurr > tBest || (tCurr === tBest && log.id > latestLog.id)) latestLog = log
   }
-  const baselineRounds = latestLog?.roundCountAtMaintenance ?? 0
-  const baselineDate = latestLog ? new Date(latestLog.performedAt) : new Date(weaponCreatedAt)
+  const baselineRounds = latestLog?.roundCountAtMaintenance ?? schedule.baselineRounds ?? 0
+  const baselineDate = latestLog
+    ? new Date(latestLog.performedAt)
+    : schedule.baselineAt
+      ? new Date(schedule.baselineAt)
+      : new Date(weaponCreatedAt)
   const roundsSince = Math.max(0, totalRounds - baselineRounds)
   const daysSince = Math.max(0, Math.floor((Date.now() - baselineDate.getTime()) / 86400000))
   const dueAfterFiring = schedule.afterFiring && roundsSince >= 1
@@ -3728,6 +3734,14 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
   const [activeTab, setActiveTab] = useState<'log' | 'schedules'>(initialTab ?? (schedules.length > 0 ? 'log' : 'schedules'))
   const [expandedInstr, setExpandedInstr] = useState<Record<number, boolean>>({})
 
+  const toDateInput = (d: Date) => {
+    const yr = d.getFullYear()
+    const mo = String(d.getMonth() + 1).padStart(2, '0')
+    const dy = String(d.getDate()).padStart(2, '0')
+    return `${yr}-${mo}-${dy}`
+  }
+  const todayStr = () => toDateInput(new Date())
+
   // Log view state
   const [logMode, setLogMode] = useState<'scheduled' | 'adhoc'>(schedules.length > 0 ? 'scheduled' : 'adhoc')
   const [selectedScheduleIds, setSelectedScheduleIds] = useState<number[]>(() => {
@@ -3736,6 +3750,8 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
     return schedules.length > 0 ? [schedules[0].id] : []
   })
   const [adhocTitle, setAdhocTitle] = useState('')
+  const [logRounds, setLogRounds] = useState<string>(String(totalRounds))
+  const [logDate, setLogDate] = useState<string>(todayStr)
   const [note, setNote] = useState('')
   const [logging, setLogging] = useState(false)
   const [logError, setLogError] = useState('')
@@ -3751,6 +3767,9 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
   const [customDays, setCustomDays] = useState(false)
   const [schedInstructions, setSchedInstructions] = useState('')
   const [schedSupersedes, setSchedSupersedes] = useState<number[]>([])
+  const [schedBaselineMode, setSchedBaselineMode] = useState<'now' | 'past' | 'zero'>(totalRounds > 0 ? 'now' : 'zero')
+  const [schedBaselineRounds, setSchedBaselineRounds] = useState<string>(String(totalRounds))
+  const [schedBaselineDate, setSchedBaselineDate] = useState<string>(todayStr)
   const [savingSched, setSavingSched] = useState(false)
   const [schedError, setSchedError] = useState('')
 
@@ -3798,10 +3817,18 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
       setLogError('Enter a title for the maintenance item.')
       return
     }
+    const parsedRounds = logRounds.trim() === '' ? totalRounds : Number(logRounds)
+    if (!Number.isFinite(parsedRounds) || parsedRounds < 0) {
+      setLogError('Round count must be a non-negative number.')
+      return
+    }
+    const performedAt = logDate && logDate !== todayStr()
+      ? new Date(`${logDate}T12:00:00`).toISOString()
+      : new Date().toISOString()
     setLogging(true)
     const payload = logMode === 'scheduled'
-      ? { scheduleIds: selectedScheduleIds, roundCountAtMaintenance: totalRounds, note: note.trim() || null }
-      : { title: adhocTitle.trim(), roundCountAtMaintenance: totalRounds, note: note.trim() || null }
+      ? { scheduleIds: selectedScheduleIds, roundCountAtMaintenance: Math.floor(parsedRounds), performedAt, note: note.trim() || null }
+      : { title: adhocTitle.trim(), roundCountAtMaintenance: Math.floor(parsedRounds), performedAt, note: note.trim() || null }
     const res = await apiFetch(`/weapons/${weapon.id}/maintenance/logs`, {
       method: 'POST',
       body: JSON.stringify(payload),
@@ -3814,6 +3841,8 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
     }
     setNote('')
     setAdhocTitle('')
+    setLogRounds(String(totalRounds))
+    setLogDate(todayStr())
     await onSaved()
   }
 
@@ -3838,6 +3867,9 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
     setCustomDays(false)
     setSchedInstructions('')
     setSchedSupersedes([])
+    setSchedBaselineMode(totalRounds > 0 ? 'now' : 'zero')
+    setSchedBaselineRounds(String(totalRounds))
+    setSchedBaselineDate(todayStr())
     setSchedError('')
     setEditorOpen(true)
   }
@@ -3854,41 +3886,60 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
     setCustomDays(dStr !== '' && !['30', '90', '180', '365'].includes(dStr))
     setSchedInstructions(s.instructions ?? '')
     setSchedSupersedes(Array.isArray(s.supersedesScheduleIds) ? s.supersedesScheduleIds : [])
+    if (s.baselineRounds != null || s.baselineAt != null) {
+      setSchedBaselineMode('past')
+      setSchedBaselineRounds(String(s.baselineRounds ?? 0))
+      setSchedBaselineDate(s.baselineAt ? toDateInput(new Date(s.baselineAt)) : todayStr())
+    } else {
+      setSchedBaselineMode('zero')
+      setSchedBaselineRounds(String(totalRounds))
+      setSchedBaselineDate(todayStr())
+    }
     setSchedError('')
     setEditorOpen(true)
   }
 
-  const applyPreset = async (preset: MaintenancePreset) => {
-    setSchedError('')
-    setSavingSched(true)
+  const applyPreset = (preset: MaintenancePreset) => {
     const supersedes: number[] = []
     if (preset.autoSupersedeName) {
       const match = schedules.find(s => s.name.toLowerCase() === preset.autoSupersedeName!.toLowerCase())
       if (match) supersedes.push(match.id)
     }
-    const res = await apiFetch(`/weapons/${weapon.id}/maintenance/schedules`, {
-      method: 'POST',
-      body: JSON.stringify({
-        name: preset.name,
-        afterFiring: preset.afterFiring,
-        intervalRounds: preset.intervalRounds,
-        intervalDays: preset.intervalDays,
-        instructions: preset.instructions,
-        supersedesScheduleIds: supersedes,
-      }),
-    })
-    setSavingSched(false)
-    if (!res.ok) {
-      const d = await res.json().catch(() => ({ error: 'Failed to create schedule' }))
-      setSchedError(d.error || 'Failed to create schedule')
-      return
-    }
-    await onSaved()
+    const rStr = preset.intervalRounds != null ? String(preset.intervalRounds) : ''
+    const dStr = preset.intervalDays != null ? String(preset.intervalDays) : ''
+    setEditingScheduleId(null)
+    setSchedName(preset.name)
+    setSchedAfterFiring(preset.afterFiring)
+    setSchedRounds(rStr)
+    setSchedDays(dStr)
+    setCustomRounds(rStr !== '' && !['250', '500', '1000', '5000'].includes(rStr))
+    setCustomDays(dStr !== '' && !['30', '90', '180', '365'].includes(dStr))
+    setSchedInstructions(preset.instructions)
+    setSchedSupersedes(supersedes)
+    setSchedBaselineMode(totalRounds > 0 ? 'now' : 'zero')
+    setSchedBaselineRounds(String(totalRounds))
+    setSchedBaselineDate(todayStr())
+    setSchedError('')
+    setEditorOpen(true)
   }
 
   const saveSchedule = async () => {
     setSchedError('')
     if (!schedName.trim()) { setSchedError('Name is required'); return }
+    let baselineRounds: number | null = null
+    let baselineAt: string | null = null
+    if (schedBaselineMode === 'now') {
+      baselineRounds = totalRounds
+      baselineAt = new Date().toISOString()
+    } else if (schedBaselineMode === 'past') {
+      const parsed = schedBaselineRounds.trim() === '' ? 0 : Number(schedBaselineRounds)
+      if (!Number.isFinite(parsed) || parsed < 0) {
+        setSchedError('Past round count must be a non-negative number')
+        return
+      }
+      baselineRounds = Math.floor(parsed)
+      baselineAt = schedBaselineDate ? new Date(`${schedBaselineDate}T12:00:00`).toISOString() : null
+    }
     setSavingSched(true)
     const payload = {
       name: schedName.trim(),
@@ -3896,6 +3947,8 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
       intervalRounds: schedRounds ? Number(schedRounds) : null,
       intervalDays: schedDays ? Number(schedDays) : null,
       instructions: schedInstructions.trim() || null,
+      baselineRounds,
+      baselineAt,
       supersedesScheduleIds: schedSupersedes,
     }
     const url = editingScheduleId != null
@@ -3997,7 +4050,11 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
                     )}
                     <div className="flex items-center justify-between gap-2 mt-1.5">
                       <p className="text-[11px] text-neutral-400 dark:text-neutral-500 truncate">
-                        Last: {ev.latestLog ? `${new Date(ev.latestLog.performedAt).toLocaleDateString()} @ ${ev.latestLog.roundCountAtMaintenance.toLocaleString()} rds` : 'Never'}
+                        {ev.latestLog
+                          ? `Last: ${new Date(ev.latestLog.performedAt).toLocaleDateString()} @ ${ev.latestLog.roundCountAtMaintenance.toLocaleString()} rds`
+                          : ev.schedule.baselineRounds != null || ev.schedule.baselineAt != null
+                            ? `Baseline: ${ev.schedule.baselineAt ? `${new Date(ev.schedule.baselineAt).toLocaleDateString()} ` : ''}@ ${(ev.schedule.baselineRounds ?? 0).toLocaleString()} rds`
+                            : 'Last: Never'}
                       </p>
                       {ev.schedule.instructions && (
                         <button
@@ -4125,9 +4182,29 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
                 </div>
               )}
 
-              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-3">
-                Records maintenance now at <span className="font-semibold text-neutral-900 dark:text-neutral-100">{totalRounds.toLocaleString()} RDS</span>.
-              </p>
+              <div className="mt-3 grid grid-cols-2 gap-2">
+                <label className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                  Round count
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    pattern="[0-9]*"
+                    value={logRounds}
+                    onChange={e => setLogRounds(e.target.value.replace(/\D/g, ''))}
+                    placeholder={String(totalRounds)}
+                    className="mt-1 w-full px-2.5 py-1.5 border border-neutral-200 dark:border-neutral-700 rounded-lg text-sm bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 tabular-nums"
+                  />
+                </label>
+                <label className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                  Date
+                  <input
+                    type="date"
+                    value={logDate}
+                    onChange={e => setLogDate(e.target.value)}
+                    className="mt-1 w-full px-2.5 py-1.5 border border-neutral-200 dark:border-neutral-700 rounded-lg text-sm bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100"
+                  />
+                </label>
+              </div>
               <input
                 type="text"
                 placeholder="Note (optional)"
@@ -4211,7 +4288,7 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
                 <div className="mt-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 p-4">
                   <div className="flex items-center justify-between mb-3">
                     <p className="text-xs font-semibold text-neutral-700 dark:text-neutral-200 uppercase tracking-wide">
-                      {editingScheduleId != null ? 'Edit Schedule' : 'New Custom Schedule'}
+                      {editingScheduleId != null ? 'Edit Schedule' : 'New Schedule'}
                     </p>
                     <button type="button" onClick={() => setEditorOpen(false)} className="text-xs text-neutral-400 hover:text-neutral-700 cursor-pointer">Cancel</button>
                   </div>
@@ -4262,6 +4339,58 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
                     </div>
                     {customDays && (
                       <input type="text" inputMode="numeric" pattern="[0-9]*" placeholder="e.g. 60" value={schedDays} onChange={e => setSchedDays(e.target.value.replace(/\D/g, ''))} className="mt-2 w-32 px-2 py-1 border border-neutral-200 dark:border-neutral-700 rounded text-sm bg-white dark:bg-neutral-900" />
+                    )}
+                  </div>
+
+                  <div className="mt-3">
+                    <p className="text-[11px] font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Starting point (before first log)</p>
+                    <div className="flex flex-wrap gap-1.5 mt-1.5">
+                      <button
+                        type="button"
+                        onClick={() => { setSchedBaselineMode('now'); setSchedBaselineRounds(String(totalRounds)); setSchedBaselineDate(todayStr()) }}
+                        className={chip(schedBaselineMode === 'now')}
+                      >
+                        Start now ({totalRounds.toLocaleString()} rds)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSchedBaselineMode('past')}
+                        className={chip(schedBaselineMode === 'past')}
+                      >
+                        Last done in past
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSchedBaselineMode('zero')}
+                        className={chip(schedBaselineMode === 'zero')}
+                      >
+                        Count from 0 rds
+                      </button>
+                    </div>
+                    {schedBaselineMode === 'past' && (
+                      <div className="mt-2 grid grid-cols-2 gap-2">
+                        <label className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                          Last done at (rds)
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            pattern="[0-9]*"
+                            placeholder="e.g. 500"
+                            value={schedBaselineRounds}
+                            onChange={e => setSchedBaselineRounds(e.target.value.replace(/\D/g, ''))}
+                            className="mt-1 w-full px-2 py-1 border border-neutral-200 dark:border-neutral-700 rounded text-sm bg-white dark:bg-neutral-900 tabular-nums"
+                          />
+                        </label>
+                        <label className="text-[11px] text-neutral-500 dark:text-neutral-400">
+                          Date (optional)
+                          <input
+                            type="date"
+                            value={schedBaselineDate}
+                            onChange={e => setSchedBaselineDate(e.target.value)}
+                            className="mt-1 w-full px-2 py-1 border border-neutral-200 dark:border-neutral-700 rounded text-sm bg-white dark:bg-neutral-900"
+                          />
+                        </label>
+                      </div>
                     )}
                   </div>
 

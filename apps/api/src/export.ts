@@ -241,6 +241,8 @@ app.post('/import', async (c) => {
         intervalRounds: s.intervalRounds ?? null,
         intervalDays: s.intervalDays ?? null,
         instructions: s.instructions ?? null,
+        baselineRounds: s.baselineRounds ?? null,
+        baselineAt: s.baselineAt ? new Date(s.baselineAt) : null,
         supersedesScheduleIds: [],
         sortOrder: s.sortOrder ?? 0,
         createdAt: s.createdAt ? new Date(s.createdAt) : new Date(),

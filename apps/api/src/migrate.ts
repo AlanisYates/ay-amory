@@ -68,12 +68,16 @@ export async function ensureSchema(): Promise<void> {
       "interval_rounds" integer,
       "interval_days" integer,
       "instructions" text,
+      "baseline_rounds" integer,
+      "baseline_at" timestamp,
       "supersedes_schedule_ids" json DEFAULT '[]'::json NOT NULL,
       "sort_order" integer DEFAULT 0 NOT NULL,
       "created_at" timestamp DEFAULT now() NOT NULL,
       "updated_at" timestamp DEFAULT now() NOT NULL
     )`),
   )
+  await db.execute(sql.raw(`ALTER TABLE weapon_maintenance_schedules ADD COLUMN IF NOT EXISTS baseline_rounds INTEGER`))
+  await db.execute(sql.raw(`ALTER TABLE weapon_maintenance_schedules ADD COLUMN IF NOT EXISTS baseline_at TIMESTAMP`))
   await db.execute(
     sql.raw(`CREATE TABLE IF NOT EXISTS "weapon_maintenance_logs" (
       "id" serial PRIMARY KEY NOT NULL,

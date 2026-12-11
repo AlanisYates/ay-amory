@@ -97,6 +97,8 @@ vi.mock('./weapons-repository', async (importOriginal) => {
           intervalRounds: data.intervalRounds ?? null,
           intervalDays: data.intervalDays ?? null,
           instructions: data.instructions ?? null,
+          baselineRounds: data.baselineRounds ?? null,
+          baselineAt: data.baselineAt ?? null,
           supersedesScheduleIds: data.supersedesScheduleIds ?? [],
           sortOrder: data.sortOrder ?? 0,
           createdAt: now,
@@ -431,5 +433,59 @@ describe('Weapon Maintenance API routes', () => {
     const listRes = await app.request('/weapons/1/cleanings', { headers })
     expect(listRes.status).toBe(200)
     expect(await listRes.json()).toHaveLength(1)
+  })
+
+  it('supports baselineRounds and baselineAt when creating and updating schedules', async () => {
+    const headers = await authHeader()
+    const baselineIso = '2026-10-01T12:00:00.000Z'
+
+    // Create schedule starting at 1200 rounds on a 1500-round gun
+    const createRes = await app.request('/weapons/1/maintenance/schedules', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        name: 'Deep Clean',
+        intervalRounds: 1000,
+        intervalDays: 180,
+        baselineRounds: 1200,
+        baselineAt: baselineIso,
+      }),
+    })
+    expect(createRes.status).toBe(201)
+    const created = await createRes.json()
+    expect(created.baselineRounds).toBe(1200)
+    expect(new Date(created.baselineAt).toISOString()).toBe(baselineIso)
+
+    // computeScheduleStatus uses baselineRounds & baselineAt before first log
+    const status = computeScheduleStatus(
+      created,
+      '2025-01-01T00:00:00.000Z',
+      1500,
+      [],
+      new Date('2026-10-31T12:00:00.000Z').getTime(),
+    )
+    expect(status.roundsSince).toBe(300)
+    expect(status.dueRounds).toBe(700)
+    expect(status.daysSince).toBe(30)
+    expect(status.isDue).toBe(false)
+
+    // Reject negative baselineRounds
+    const badRes = await app.request('/weapons/1/maintenance/schedules', {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ name: 'Bad', baselineRounds: -10 }),
+    })
+    expect(badRes.status).toBe(400)
+
+    // PATCH can clear baseline back to null
+    const patchRes = await app.request(`/weapons/1/maintenance/schedules/${created.id}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ baselineRounds: null, baselineAt: null }),
+    })
+    expect(patchRes.status).toBe(200)
+    const patched = await patchRes.json()
+    expect(patched.baselineRounds).toBeNull()
+    expect(patched.baselineAt).toBeNull()
   })
 })
