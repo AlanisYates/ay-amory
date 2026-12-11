@@ -1,4 +1,13 @@
-import { db, weapons, weaponCleanings, rangeDayStrings, rangeDaySessions, ammoTypes } from '@ay-armory/db'
+import {
+  db,
+  weapons,
+  weaponCleanings,
+  weaponMaintenanceSchedules,
+  weaponMaintenanceLogs,
+  rangeDayStrings,
+  rangeDaySessions,
+  ammoTypes,
+} from '@ay-armory/db'
 import { eq, and, asc, desc, sql } from 'drizzle-orm'
 
 export type Weapon = typeof weapons.$inferSelect
@@ -123,6 +132,139 @@ export type CreateCleaningData = {
   cleanedAt?: Date
   roundCountAtCleaning: number
   note?: string | null
+}
+
+export type WeaponMaintenanceSchedule = typeof weaponMaintenanceSchedules.$inferSelect
+export type WeaponMaintenanceLog = typeof weaponMaintenanceLogs.$inferSelect
+
+export type CreateMaintenanceScheduleData = {
+  weaponId: number
+  userId: number
+  name: string
+  afterFiring?: boolean
+  intervalRounds?: number | null
+  intervalDays?: number | null
+  instructions?: string | null
+  supersedesScheduleIds?: number[]
+  sortOrder?: number
+}
+
+export type UpdateMaintenanceScheduleData = {
+  name?: string
+  afterFiring?: boolean
+  intervalRounds?: number | null
+  intervalDays?: number | null
+  instructions?: string | null
+  supersedesScheduleIds?: number[]
+  sortOrder?: number
+}
+
+export type CreateMaintenanceLogData = {
+  weaponId: number
+  userId: number
+  scheduleId?: number | null
+  title: string
+  satisfiedScheduleIds?: number[]
+  performedAt?: Date
+  roundCountAtMaintenance: number
+  note?: string | null
+  legacyCleaningId?: number | null
+}
+
+export type ScheduleStatus = {
+  latestLog: WeaponMaintenanceLog | null
+  roundsSince: number
+  daysSince: number
+  dueAfterFiring: boolean
+  dueRounds: number | null
+  dueDays: number | null
+  overdueRounds: boolean
+  overdueDays: boolean
+  isDue: boolean
+}
+
+/**
+ * Expands a list of directly selected schedule IDs into the full set of satisfied
+ * schedule IDs by following `supersedesScheduleIds` transitively (cycle-safe)
+ * within the same weapon's schedules.
+ */
+export function expandSatisfiedScheduleIds(
+  selectedIds: number[],
+  weaponSchedules: Pick<WeaponMaintenanceSchedule, 'id' | 'supersedesScheduleIds'>[],
+): number[] {
+  const byId = new Map<number, number[]>()
+  for (const s of weaponSchedules) {
+    byId.set(s.id, Array.isArray(s.supersedesScheduleIds) ? s.supersedesScheduleIds : [])
+  }
+  const visited = new Set<number>()
+  const queue: number[] = []
+  for (const id of selectedIds) {
+    if (byId.has(id) && !visited.has(id)) {
+      visited.add(id)
+      queue.push(id)
+    }
+  }
+  while (queue.length > 0) {
+    const curr = queue.shift()!
+    const superseded = byId.get(curr) ?? []
+    for (const next of superseded) {
+      if (byId.has(next) && !visited.has(next)) {
+        visited.add(next)
+        queue.push(next)
+      }
+    }
+  }
+  return Array.from(visited).sort((a, b) => a - b)
+}
+
+/**
+ * Pure computation of a single schedule's due/overdue status given weapon metadata,
+ * total rounds fired, and maintenance logs.
+ */
+export function computeScheduleStatus(
+  schedule: Pick<WeaponMaintenanceSchedule, 'id' | 'afterFiring' | 'intervalRounds' | 'intervalDays'>,
+  weaponCreatedAt: Date | string,
+  totalRounds: number,
+  logs: Pick<WeaponMaintenanceLog, 'id' | 'scheduleId' | 'satisfiedScheduleIds' | 'performedAt' | 'roundCountAtMaintenance'>[],
+  nowMs: number = Date.now(),
+): ScheduleStatus {
+  let latestLog: (typeof logs)[number] | null = null
+  for (const log of logs) {
+    const satisfied = Array.isArray(log.satisfiedScheduleIds) && log.satisfiedScheduleIds.includes(schedule.id)
+    if (!satisfied && log.scheduleId !== schedule.id) continue
+    if (!latestLog) {
+      latestLog = log
+      continue
+    }
+    const tCurr = new Date(log.performedAt).getTime()
+    const tBest = new Date(latestLog.performedAt).getTime()
+    if (tCurr > tBest || (tCurr === tBest && log.id > latestLog.id)) {
+      latestLog = log
+    }
+  }
+
+  const baselineRounds = latestLog?.roundCountAtMaintenance ?? 0
+  const baselineDate = latestLog ? new Date(latestLog.performedAt) : new Date(weaponCreatedAt)
+  const roundsSince = Math.max(0, totalRounds - baselineRounds)
+  const daysSince = Math.max(0, Math.floor((nowMs - baselineDate.getTime()) / 86400000))
+  const dueAfterFiring = Boolean(schedule.afterFiring) && roundsSince >= 1
+  const dueRounds = schedule.intervalRounds != null ? schedule.intervalRounds - roundsSince : null
+  const dueDays = schedule.intervalDays != null ? schedule.intervalDays - daysSince : null
+  const overdueRounds = dueRounds != null && dueRounds <= 0
+  const overdueDays = dueDays != null && dueDays <= 0
+  const isDue = dueAfterFiring || overdueRounds || overdueDays
+
+  return {
+    latestLog: latestLog as WeaponMaintenanceLog | null,
+    roundsSince,
+    daysSince,
+    dueAfterFiring,
+    dueRounds,
+    dueDays,
+    overdueRounds,
+    overdueDays,
+    isDue,
+  }
 }
 
 export const weaponsRepository = {
@@ -257,5 +399,169 @@ export const weaponsRepository = {
     await db
       .delete(weaponCleanings)
       .where(and(eq(weaponCleanings.id, id), eq(weaponCleanings.weaponId, weaponId), eq(weaponCleanings.userId, userId)))
+  },
+
+  async getMaintenanceSummary(
+    userId: number,
+  ): Promise<Record<number, { schedules: WeaponMaintenanceSchedule[]; logs: WeaponMaintenanceLog[] }>> {
+    const [userWeapons, schedules, logs] = await Promise.all([
+      db.select({ id: weapons.id }).from(weapons).where(eq(weapons.userId, userId)),
+      db
+        .select()
+        .from(weaponMaintenanceSchedules)
+        .where(eq(weaponMaintenanceSchedules.userId, userId))
+        .orderBy(asc(weaponMaintenanceSchedules.sortOrder), asc(weaponMaintenanceSchedules.id)),
+      db
+        .select()
+        .from(weaponMaintenanceLogs)
+        .where(eq(weaponMaintenanceLogs.userId, userId))
+        .orderBy(desc(weaponMaintenanceLogs.performedAt), desc(weaponMaintenanceLogs.id)),
+    ])
+    const result: Record<number, { schedules: WeaponMaintenanceSchedule[]; logs: WeaponMaintenanceLog[] }> = {}
+    for (const w of userWeapons) {
+      result[w.id] = { schedules: [], logs: [] }
+    }
+    for (const s of schedules) {
+      if (!result[s.weaponId]) result[s.weaponId] = { schedules: [], logs: [] }
+      result[s.weaponId].schedules.push(s)
+    }
+    for (const l of logs) {
+      if (!result[l.weaponId]) result[l.weaponId] = { schedules: [], logs: [] }
+      result[l.weaponId].logs.push(l)
+    }
+    return result
+  },
+
+  async getWeaponMaintenance(
+    weaponId: number,
+    userId: number,
+  ): Promise<{ schedules: WeaponMaintenanceSchedule[]; logs: WeaponMaintenanceLog[] }> {
+    const [schedules, logs] = await Promise.all([
+      this.listMaintenanceSchedules(weaponId, userId),
+      this.listMaintenanceLogs(weaponId, userId),
+    ])
+    return { schedules, logs }
+  },
+
+  async listMaintenanceSchedules(weaponId: number, userId: number): Promise<WeaponMaintenanceSchedule[]> {
+    return db
+      .select()
+      .from(weaponMaintenanceSchedules)
+      .where(and(eq(weaponMaintenanceSchedules.weaponId, weaponId), eq(weaponMaintenanceSchedules.userId, userId)))
+      .orderBy(asc(weaponMaintenanceSchedules.sortOrder), asc(weaponMaintenanceSchedules.id))
+  },
+
+  async createMaintenanceSchedule(data: CreateMaintenanceScheduleData): Promise<WeaponMaintenanceSchedule> {
+    const now = new Date()
+    const [row] = await db
+      .insert(weaponMaintenanceSchedules)
+      .values({
+        weaponId: data.weaponId,
+        userId: data.userId,
+        name: data.name,
+        afterFiring: data.afterFiring ?? false,
+        intervalRounds: data.intervalRounds ?? null,
+        intervalDays: data.intervalDays ?? null,
+        instructions: data.instructions ?? null,
+        supersedesScheduleIds: data.supersedesScheduleIds ?? [],
+        sortOrder: data.sortOrder ?? 0,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning()
+    return row
+  },
+
+  async updateMaintenanceSchedule(
+    scheduleId: number,
+    weaponId: number,
+    userId: number,
+    data: UpdateMaintenanceScheduleData,
+  ): Promise<WeaponMaintenanceSchedule | null> {
+    const patch: Record<string, unknown> = { updatedAt: new Date() }
+    if (data.name !== undefined) patch.name = data.name
+    if (data.afterFiring !== undefined) patch.afterFiring = data.afterFiring
+    if (data.intervalRounds !== undefined) patch.intervalRounds = data.intervalRounds
+    if (data.intervalDays !== undefined) patch.intervalDays = data.intervalDays
+    if (data.instructions !== undefined) patch.instructions = data.instructions
+    if (data.supersedesScheduleIds !== undefined) patch.supersedesScheduleIds = data.supersedesScheduleIds
+    if (data.sortOrder !== undefined) patch.sortOrder = data.sortOrder
+
+    const [updated] = await db
+      .update(weaponMaintenanceSchedules)
+      .set(patch as any)
+      .where(
+        and(
+          eq(weaponMaintenanceSchedules.id, scheduleId),
+          eq(weaponMaintenanceSchedules.weaponId, weaponId),
+          eq(weaponMaintenanceSchedules.userId, userId),
+        ),
+      )
+      .returning()
+    return updated ?? null
+  },
+
+  async deleteMaintenanceSchedule(scheduleId: number, weaponId: number, userId: number): Promise<void> {
+    await db
+      .delete(weaponMaintenanceSchedules)
+      .where(
+        and(
+          eq(weaponMaintenanceSchedules.id, scheduleId),
+          eq(weaponMaintenanceSchedules.weaponId, weaponId),
+          eq(weaponMaintenanceSchedules.userId, userId),
+        ),
+      )
+    // Remove deleted scheduleId from any sibling schedules' supersedesScheduleIds
+    const siblings = await this.listMaintenanceSchedules(weaponId, userId)
+    for (const s of siblings) {
+      const curr = Array.isArray(s.supersedesScheduleIds) ? s.supersedesScheduleIds : []
+      if (curr.includes(scheduleId)) {
+        await db
+          .update(weaponMaintenanceSchedules)
+          .set({
+            supersedesScheduleIds: curr.filter(id => id !== scheduleId),
+            updatedAt: new Date(),
+          })
+          .where(eq(weaponMaintenanceSchedules.id, s.id))
+      }
+    }
+  },
+
+  async listMaintenanceLogs(weaponId: number, userId: number): Promise<WeaponMaintenanceLog[]> {
+    return db
+      .select()
+      .from(weaponMaintenanceLogs)
+      .where(and(eq(weaponMaintenanceLogs.weaponId, weaponId), eq(weaponMaintenanceLogs.userId, userId)))
+      .orderBy(desc(weaponMaintenanceLogs.performedAt), desc(weaponMaintenanceLogs.id))
+  },
+
+  async createMaintenanceLog(data: CreateMaintenanceLogData): Promise<WeaponMaintenanceLog> {
+    const [row] = await db
+      .insert(weaponMaintenanceLogs)
+      .values({
+        weaponId: data.weaponId,
+        userId: data.userId,
+        scheduleId: data.scheduleId ?? null,
+        title: data.title,
+        satisfiedScheduleIds: data.satisfiedScheduleIds ?? [],
+        performedAt: data.performedAt ?? new Date(),
+        roundCountAtMaintenance: data.roundCountAtMaintenance,
+        note: data.note ?? null,
+        legacyCleaningId: data.legacyCleaningId ?? null,
+      })
+      .returning()
+    return row
+  },
+
+  async deleteMaintenanceLog(logId: number, weaponId: number, userId: number): Promise<void> {
+    await db
+      .delete(weaponMaintenanceLogs)
+      .where(
+        and(
+          eq(weaponMaintenanceLogs.id, logId),
+          eq(weaponMaintenanceLogs.weaponId, weaponId),
+          eq(weaponMaintenanceLogs.userId, userId),
+        ),
+      )
   },
 }

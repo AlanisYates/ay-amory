@@ -1,7 +1,19 @@
 import { Hono, Context } from 'hono'
 import { jwt } from 'hono/jwt'
 import { HTTPException } from 'hono/http-exception'
-import { db, weapons, weaponCleanings, ammoTypes, ammoTransactions, ammoLedgerEntries, rangeDaySessions, rangeDayWeapons, rangeDayStrings } from '@ay-armory/db'
+import {
+  db,
+  weapons,
+  weaponCleanings,
+  weaponMaintenanceSchedules,
+  weaponMaintenanceLogs,
+  ammoTypes,
+  ammoTransactions,
+  ammoLedgerEntries,
+  rangeDaySessions,
+  rangeDayWeapons,
+  rangeDayStrings,
+} from '@ay-armory/db'
 import { eq, inArray } from 'drizzle-orm'
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret'
@@ -18,9 +30,11 @@ function getUserId(c: Context): number {
 
 app.get('/export', async (c) => {
   const userId = getUserId(c)
-  const [weaponsRows, cleaningsRows, ammoTypesRows, txRows, sessionsRows] = await Promise.all([
+  const [weaponsRows, cleaningsRows, maintSchedulesRows, maintLogsRows, ammoTypesRows, txRows, sessionsRows] = await Promise.all([
     db.select().from(weapons).where(eq(weapons.userId, userId)),
     db.select().from(weaponCleanings).where(eq(weaponCleanings.userId, userId)),
+    db.select().from(weaponMaintenanceSchedules).where(eq(weaponMaintenanceSchedules.userId, userId)),
+    db.select().from(weaponMaintenanceLogs).where(eq(weaponMaintenanceLogs.userId, userId)),
     db.select().from(ammoTypes).where(eq(ammoTypes.userId, userId)),
     db.select().from(ammoTransactions).where(eq(ammoTransactions.userId, userId)),
     db.select().from(rangeDaySessions).where(eq(rangeDaySessions.userId, userId)),
@@ -36,6 +50,8 @@ app.get('/export', async (c) => {
     exportedAt: new Date().toISOString(),
     weapons: weaponsRows,
     weaponCleanings: cleaningsRows,
+    weaponMaintenanceSchedules: maintSchedulesRows,
+    weaponMaintenanceLogs: maintLogsRows,
     ammoTypes: ammoTypesRows,
     ammoTransactions: txRows,
     ammoLedgerEntries: ledgerRows,
@@ -54,6 +70,9 @@ app.post('/import', async (c) => {
 
   const weaponsIn: any[] = Array.isArray(data.weapons) ? data.weapons : []
   const cleaningsIn: any[] = Array.isArray(data.weaponCleanings) ? data.weaponCleanings : []
+  const hasMaintenanceData = Array.isArray(data.weaponMaintenanceSchedules) || Array.isArray(data.weaponMaintenanceLogs)
+  const maintSchedulesIn: any[] = Array.isArray(data.weaponMaintenanceSchedules) ? data.weaponMaintenanceSchedules : []
+  const maintLogsIn: any[] = Array.isArray(data.weaponMaintenanceLogs) ? data.weaponMaintenanceLogs : []
   const ammoTypesIn: any[] = Array.isArray(data.ammoTypes) ? data.ammoTypes : []
   const txIn: any[] = Array.isArray(data.ammoTransactions) ? data.ammoTransactions : []
   const ledgerIn: any[] = Array.isArray(data.ammoLedgerEntries) ? data.ammoLedgerEntries : []
@@ -67,6 +86,8 @@ app.post('/import', async (c) => {
       await db.delete(rangeDayStrings).where(inArray(rangeDayStrings.sessionId, userSessionIds))
       await db.delete(rangeDayWeapons).where(inArray(rangeDayWeapons.sessionId, userSessionIds))
     }
+    await db.delete(weaponMaintenanceLogs).where(eq(weaponMaintenanceLogs.userId, userId))
+    await db.delete(weaponMaintenanceSchedules).where(eq(weaponMaintenanceSchedules.userId, userId))
     await db.delete(weaponCleanings).where(eq(weaponCleanings.userId, userId))
     const userTxIds = (await db.select({ id: ammoTransactions.id }).from(ammoTransactions).where(eq(ammoTransactions.userId, userId))).map(r => r.id)
     if (userTxIds.length) await db.delete(ammoLedgerEntries).where(inArray(ammoLedgerEntries.transactionId, userTxIds))
@@ -80,6 +101,7 @@ app.post('/import', async (c) => {
   const ammoTypeIdMap = new Map<number, number>()
   const sessionIdMap = new Map<number, number>()
   const txIdMap = new Map<number, number>()
+  const scheduleIdMap = new Map<number, number>()
 
   const existingWeapons = await db.select().from(weapons).where(eq(weapons.userId, userId))
   const weaponKey = (w: any) => `${w.name}::${w.serialNumber ?? ''}::${w.caliber}`
@@ -99,6 +121,7 @@ app.post('/import', async (c) => {
       notes: w.notes ?? null,
       cleaningIntervalRounds: w.cleaningIntervalRounds ?? null,
       cleaningIntervalDays: w.cleaningIntervalDays ?? null,
+      initialRounds: w.initialRounds ?? 0,
       createdAt: w.createdAt ? new Date(w.createdAt) : new Date(),
       updatedAt: new Date(),
     }).returning()
@@ -175,17 +198,158 @@ app.post('/import', async (c) => {
     await db.insert(rangeDayWeapons).values({ sessionId: newSessionId, weaponId: newWeaponId })
   }
 
+  const importedCleanings: { newCleaningId: number; newWeaponId: number; raw: any }[] = []
   for (const cl of cleaningsIn) {
     const newWeaponId = weaponIdMap.get(cl.weaponId)
     if (!newWeaponId) continue
-    await db.insert(weaponCleanings).values({
+    const [createdCleaning] = await db.insert(weaponCleanings).values({
       weaponId: newWeaponId,
       userId,
       cleanedAt: cl.cleanedAt ? new Date(cl.cleanedAt) : new Date(),
       roundCountAtCleaning: cl.roundCountAtCleaning ?? 0,
       note: cl.note ?? null,
       createdAt: cl.createdAt ? new Date(cl.createdAt) : new Date(),
-    })
+    }).returning()
+    importedCleanings.push({ newCleaningId: createdCleaning.id, newWeaponId, raw: cl })
+  }
+
+  let importedScheduleCount = 0
+  let importedLogCount = 0
+
+  if (hasMaintenanceData) {
+    const existingSchedules = await db
+      .select()
+      .from(weaponMaintenanceSchedules)
+      .where(eq(weaponMaintenanceSchedules.userId, userId))
+    const schedKey = (weaponId: number, name: string) => `${weaponId}::${name}`
+    const existingSchedMap = new Map(existingSchedules.map(s => [schedKey(s.weaponId, s.name), s.id]))
+
+    const pendingSupersedes: { newId: number; rawSupersedes: number[] }[] = []
+    for (const s of maintSchedulesIn) {
+      const newWeaponId = weaponIdMap.get(s.weaponId)
+      if (!newWeaponId) continue
+      const key = schedKey(newWeaponId, s.name)
+      if (mode === 'merge' && existingSchedMap.has(key)) {
+        scheduleIdMap.set(s.id, existingSchedMap.get(key)!)
+        continue
+      }
+      const [created] = await db.insert(weaponMaintenanceSchedules).values({
+        weaponId: newWeaponId,
+        userId,
+        name: s.name,
+        afterFiring: Boolean(s.afterFiring),
+        intervalRounds: s.intervalRounds ?? null,
+        intervalDays: s.intervalDays ?? null,
+        instructions: s.instructions ?? null,
+        supersedesScheduleIds: [],
+        sortOrder: s.sortOrder ?? 0,
+        createdAt: s.createdAt ? new Date(s.createdAt) : new Date(),
+        updatedAt: new Date(),
+      }).returning()
+      scheduleIdMap.set(s.id, created.id)
+      importedScheduleCount++
+      if (Array.isArray(s.supersedesScheduleIds) && s.supersedesScheduleIds.length > 0) {
+        pendingSupersedes.push({ newId: created.id, rawSupersedes: s.supersedesScheduleIds })
+      }
+    }
+
+    for (const item of pendingSupersedes) {
+      const remapped = Array.from(
+        new Set(
+          item.rawSupersedes
+            .map(oldId => scheduleIdMap.get(Number(oldId)))
+            .filter((nid): nid is number => nid != null && nid !== item.newId),
+        ),
+      )
+      if (remapped.length > 0) {
+        await db
+          .update(weaponMaintenanceSchedules)
+          .set({ supersedesScheduleIds: remapped, updatedAt: new Date() })
+          .where(eq(weaponMaintenanceSchedules.id, item.newId))
+      }
+    }
+
+    for (const l of maintLogsIn) {
+      const newWeaponId = weaponIdMap.get(l.weaponId)
+      if (!newWeaponId) continue
+      const newScheduleId = l.scheduleId != null ? scheduleIdMap.get(l.scheduleId) ?? null : null
+      const remappedSatisfied: number[] = Array.isArray(l.satisfiedScheduleIds)
+        ? Array.from(
+            new Set<number>(
+              (l.satisfiedScheduleIds as unknown[])
+                .map(oldId => scheduleIdMap.get(Number(oldId)))
+                .filter((nid): nid is number => nid != null),
+            ),
+          )
+        : []
+      await db.insert(weaponMaintenanceLogs).values({
+        weaponId: newWeaponId,
+        userId,
+        scheduleId: newScheduleId,
+        title: l.title || 'Maintenance',
+        satisfiedScheduleIds: remappedSatisfied,
+        performedAt: l.performedAt ? new Date(l.performedAt) : new Date(),
+        roundCountAtMaintenance: l.roundCountAtMaintenance ?? 0,
+        note: l.note ?? null,
+        legacyCleaningId: null,
+        createdAt: l.createdAt ? new Date(l.createdAt) : new Date(),
+      })
+      importedLogCount++
+    }
+  } else {
+    // Legacy v1 backup without maintenance arrays: backfill imported weapons' legacy intervals
+    // and weaponCleanings into weapon_maintenance_schedules & weapon_maintenance_logs.
+    const existingSchedules = await db
+      .select()
+      .from(weaponMaintenanceSchedules)
+      .where(eq(weaponMaintenanceSchedules.userId, userId))
+    const weaponHasSchedule = new Set(existingSchedules.map(s => s.weaponId))
+    const cleaningScheduleByWeapon = new Map<number, number>()
+    for (const s of existingSchedules) {
+      if (s.name === 'Cleaning' && !cleaningScheduleByWeapon.has(s.weaponId)) {
+        cleaningScheduleByWeapon.set(s.weaponId, s.id)
+      }
+    }
+
+    for (const w of weaponsIn) {
+      const newWeaponId = weaponIdMap.get(w.id)
+      if (!newWeaponId) continue
+      if (weaponHasSchedule.has(newWeaponId)) continue
+      if (w.cleaningIntervalRounds == null && w.cleaningIntervalDays == null) continue
+      const [created] = await db.insert(weaponMaintenanceSchedules).values({
+        weaponId: newWeaponId,
+        userId,
+        name: 'Cleaning',
+        afterFiring: false,
+        intervalRounds: w.cleaningIntervalRounds ?? null,
+        intervalDays: w.cleaningIntervalDays ?? null,
+        instructions: null,
+        supersedesScheduleIds: [],
+        sortOrder: 0,
+        createdAt: w.createdAt ? new Date(w.createdAt) : new Date(),
+        updatedAt: new Date(),
+      }).returning()
+      weaponHasSchedule.add(newWeaponId)
+      cleaningScheduleByWeapon.set(newWeaponId, created.id)
+      importedScheduleCount++
+    }
+
+    for (const cl of importedCleanings) {
+      const schedId = cleaningScheduleByWeapon.get(cl.newWeaponId) ?? null
+      await db.insert(weaponMaintenanceLogs).values({
+        weaponId: cl.newWeaponId,
+        userId,
+        scheduleId: schedId,
+        title: 'Cleaning',
+        satisfiedScheduleIds: schedId != null ? [schedId] : [],
+        performedAt: cl.raw.cleanedAt ? new Date(cl.raw.cleanedAt) : new Date(),
+        roundCountAtMaintenance: cl.raw.roundCountAtCleaning ?? 0,
+        note: cl.raw.note ?? null,
+        legacyCleaningId: cl.newCleaningId,
+        createdAt: cl.raw.createdAt ? new Date(cl.raw.createdAt) : new Date(),
+      })
+      importedLogCount++
+    }
   }
 
   for (const rs of rdStringsIn) {
@@ -209,6 +373,8 @@ app.post('/import', async (c) => {
     imported: {
       weapons: weaponIdMap.size,
       weaponCleanings: cleaningsIn.length,
+      weaponMaintenanceSchedules: importedScheduleCount,
+      weaponMaintenanceLogs: importedLogCount,
       ammoTypes: ammoTypeIdMap.size,
       rangeDaySessions: sessionIdMap.size,
       transactions: txIdMap.size,

@@ -99,3 +99,32 @@ export const weaponCleanings = pgTable('weapon_cleanings', {
   note: text('note'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
 })
+
+export const weaponMaintenanceSchedules = pgTable('weapon_maintenance_schedules', {
+  id: serial('id').primaryKey(),
+  weaponId: integer('weapon_id').notNull().references(() => weapons.id, { onDelete: 'cascade' }),
+  userId: integer('user_id').notNull().references(() => users.id),
+  name: text('name').notNull(),
+  afterFiring: boolean('after_firing').default(false).notNull(),
+  intervalRounds: integer('interval_rounds'),
+  intervalDays: integer('interval_days'),
+  instructions: text('instructions'),
+  supersedesScheduleIds: json('supersedes_schedule_ids').$type<number[]>().default([]).notNull(),
+  sortOrder: integer('sort_order').default(0).notNull(),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+})
+
+export const weaponMaintenanceLogs = pgTable('weapon_maintenance_logs', {
+  id: serial('id').primaryKey(),
+  weaponId: integer('weapon_id').notNull().references(() => weapons.id, { onDelete: 'cascade' }),
+  userId: integer('user_id').notNull().references(() => users.id),
+  scheduleId: integer('schedule_id').references(() => weaponMaintenanceSchedules.id, { onDelete: 'set null' }),
+  title: text('title').notNull(),
+  satisfiedScheduleIds: json('satisfied_schedule_ids').$type<number[]>().default([]).notNull(),
+  performedAt: timestamp('performed_at').notNull(),
+  roundCountAtMaintenance: integer('round_count_at_maintenance').notNull(),
+  note: text('note'),
+  legacyCleaningId: integer('legacy_cleaning_id'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+})

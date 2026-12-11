@@ -57,6 +57,39 @@ export async function ensureSchema(): Promise<void> {
   // Gun-location flow (load/shoot/return) needs this; harmless if present.
   await db.execute(sql.raw(`ALTER TABLE ammo_ledger_entries ADD COLUMN IF NOT EXISTS weapon_id INTEGER`))
 
+  // Tiered weapon maintenance schedules & logs (additive; legacy cleaning columns/table stay intact).
+  await db.execute(
+    sql.raw(`CREATE TABLE IF NOT EXISTS "weapon_maintenance_schedules" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "weapon_id" integer NOT NULL,
+      "user_id" integer NOT NULL,
+      "name" text NOT NULL,
+      "after_firing" boolean DEFAULT false NOT NULL,
+      "interval_rounds" integer,
+      "interval_days" integer,
+      "instructions" text,
+      "supersedes_schedule_ids" json DEFAULT '[]'::json NOT NULL,
+      "sort_order" integer DEFAULT 0 NOT NULL,
+      "created_at" timestamp DEFAULT now() NOT NULL,
+      "updated_at" timestamp DEFAULT now() NOT NULL
+    )`),
+  )
+  await db.execute(
+    sql.raw(`CREATE TABLE IF NOT EXISTS "weapon_maintenance_logs" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "weapon_id" integer NOT NULL,
+      "user_id" integer NOT NULL,
+      "schedule_id" integer,
+      "title" text NOT NULL,
+      "satisfied_schedule_ids" json DEFAULT '[]'::json NOT NULL,
+      "performed_at" timestamp NOT NULL,
+      "round_count_at_maintenance" integer NOT NULL,
+      "note" text,
+      "legacy_cleaning_id" integer,
+      "created_at" timestamp DEFAULT now() NOT NULL
+    )`),
+  )
+
   // Foreign keys (kept out of the baseline migration file because the
   // migrator splits statements on semicolons; these run as single statements).
   for (const ddl of FK_CONSTRAINTS) {
@@ -64,6 +97,71 @@ export async function ensureSchema(): Promise<void> {
       sql.raw(`DO $migrate$ BEGIN ${ddl}; EXCEPTION WHEN duplicate_object THEN NULL; END $migrate$;`),
     )
   }
+
+  await backfillLegacyCleaningMaintenance()
+}
+
+/**
+ * Idempotent backfill from legacy weapon cleaning intervals & weapon_cleanings
+ * into weapon_maintenance_schedules & weapon_maintenance_logs.
+ * Safe to run repeatedly on every boot.
+ */
+export async function backfillLegacyCleaningMaintenance(): Promise<void> {
+  // 1. For any weapon with legacy cleaning intervals that has no maintenance schedules yet,
+  //    create a "Cleaning" schedule copying those intervals.
+  await db.execute(
+    sql.raw(`
+      INSERT INTO "weapon_maintenance_schedules" (
+        "weapon_id", "user_id", "name", "after_firing",
+        "interval_rounds", "interval_days", "instructions",
+        "supersedes_schedule_ids", "sort_order", "created_at", "updated_at"
+      )
+      SELECT
+        w.id, w.user_id, 'Cleaning', false,
+        w.cleaning_interval_rounds, w.cleaning_interval_days, NULL,
+        '[]'::json, 0, w.created_at, w.updated_at
+      FROM "weapons" w
+      WHERE (w.cleaning_interval_rounds IS NOT NULL OR w.cleaning_interval_days IS NOT NULL)
+        AND NOT EXISTS (
+          SELECT 1 FROM "weapon_maintenance_schedules" s WHERE s.weapon_id = w.id
+        )
+    `),
+  )
+
+  // 2. For any legacy weapon_cleanings row not yet backfilled (checked via legacy_cleaning_id),
+  //    insert a log with title='Cleaning', linking schedule_id and satisfied_schedule_ids to
+  //    that weapon's "Cleaning" schedule if one exists.
+  await db.execute(
+    sql.raw(`
+      INSERT INTO "weapon_maintenance_logs" (
+        "weapon_id", "user_id", "schedule_id", "title",
+        "satisfied_schedule_ids", "performed_at", "round_count_at_maintenance",
+        "note", "legacy_cleaning_id", "created_at"
+      )
+      SELECT
+        c.weapon_id,
+        c.user_id,
+        sched.id,
+        'Cleaning',
+        CASE WHEN sched.id IS NOT NULL THEN json_build_array(sched.id) ELSE '[]'::json END,
+        c.cleaned_at,
+        c.round_count_at_cleaning,
+        c.note,
+        c.id,
+        c.created_at
+      FROM "weapon_cleanings" c
+      LEFT JOIN LATERAL (
+        SELECT s.id
+        FROM "weapon_maintenance_schedules" s
+        WHERE s.weapon_id = c.weapon_id AND s.name = 'Cleaning'
+        ORDER BY s.id ASC
+        LIMIT 1
+      ) sched ON TRUE
+      WHERE NOT EXISTS (
+        SELECT 1 FROM "weapon_maintenance_logs" l WHERE l.legacy_cleaning_id = c.id
+      )
+    `),
+  )
 }
 
 const FK_CONSTRAINTS = [
@@ -82,5 +180,10 @@ const FK_CONSTRAINTS = [
   `ALTER TABLE "range_day_weapons" ADD CONSTRAINT "range_day_weapons_weapon_id_weapons_id_fk" FOREIGN KEY ("weapon_id") REFERENCES "public"."weapons"("id") ON DELETE no action ON UPDATE no action`,
   `ALTER TABLE "weapon_cleanings" ADD CONSTRAINT "weapon_cleanings_weapon_id_weapons_id_fk" FOREIGN KEY ("weapon_id") REFERENCES "public"."weapons"("id") ON DELETE cascade ON UPDATE no action`,
   `ALTER TABLE "weapon_cleanings" ADD CONSTRAINT "weapon_cleanings_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action`,
+  `ALTER TABLE "weapon_maintenance_schedules" ADD CONSTRAINT "weapon_maintenance_schedules_weapon_id_weapons_id_fk" FOREIGN KEY ("weapon_id") REFERENCES "public"."weapons"("id") ON DELETE cascade ON UPDATE no action`,
+  `ALTER TABLE "weapon_maintenance_schedules" ADD CONSTRAINT "weapon_maintenance_schedules_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action`,
+  `ALTER TABLE "weapon_maintenance_logs" ADD CONSTRAINT "weapon_maintenance_logs_weapon_id_weapons_id_fk" FOREIGN KEY ("weapon_id") REFERENCES "public"."weapons"("id") ON DELETE cascade ON UPDATE no action`,
+  `ALTER TABLE "weapon_maintenance_logs" ADD CONSTRAINT "weapon_maintenance_logs_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action`,
+  `ALTER TABLE "weapon_maintenance_logs" ADD CONSTRAINT "weapon_maintenance_logs_schedule_id_weapon_maintenance_schedules_id_fk" FOREIGN KEY ("schedule_id") REFERENCES "public"."weapon_maintenance_schedules"("id") ON DELETE set null ON UPDATE no action`,
   `ALTER TABLE "weapons" ADD CONSTRAINT "weapons_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action`,
 ]
