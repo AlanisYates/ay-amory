@@ -1,11 +1,12 @@
 import { Hono, Context } from 'hono'
 import { jwt } from 'hono/jwt'
 import { HTTPException } from 'hono/http-exception'
-import { weaponsRepository, expandSatisfiedScheduleIds } from './weapons-repository'
+import { weaponsRepository, expandSatisfiedScheduleIds, ACCESSORY_CATEGORIES } from './weapons-repository'
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret'
 
 const VALID_WEAPON_TYPES = new Set(['handgun', 'rifle', 'shotgun'])
+const VALID_ACCESSORY_CATEGORIES = new Set<string>(ACCESSORY_CATEGORIES)
 
 const weapons = new Hono()
 
@@ -64,6 +65,222 @@ weapons.get('/firing-summary', async (c) => {
 weapons.get('/maintenance-summary', async (c) => {
   const userId = getUserId(c)
   return c.json(await weaponsRepository.getMaintenanceSummary(userId))
+})
+
+weapons.get('/gear-summary', async (c) => {
+  const userId = getUserId(c)
+  return c.json(await weaponsRepository.getGearSummary(userId))
+})
+
+weapons.get('/accessories', async (c) => {
+  const userId = getUserId(c)
+  return c.json(await weaponsRepository.listAllAccessories(userId))
+})
+
+weapons.post('/accessories', async (c) => {
+  const userId = getUserId(c)
+  const body = await c.req.json()
+  const name = typeof body.name === 'string' ? body.name.trim() : ''
+  if (!name) return c.json({ error: 'name is required' }, 400)
+
+  const category = typeof body.category === 'string' ? body.category.trim().toLowerCase() : ''
+  if (!VALID_ACCESSORY_CATEGORIES.has(category)) {
+    return c.json({ error: `category must be one of: ${[...VALID_ACCESSORY_CATEGORIES].join(', ')}` }, 400)
+  }
+
+  let weaponId: number | null = null
+  if (body.weaponId !== undefined && body.weaponId !== null && body.weaponId !== '') {
+    const wid = Number(body.weaponId)
+    if (!Number.isInteger(wid) || wid <= 0) {
+      return c.json({ error: 'weaponId must be a valid weapon ID' }, 400)
+    }
+    const weapon = await weaponsRepository.getWeapon(wid, userId)
+    if (!weapon) return c.json({ error: 'Weapon not found' }, 404)
+    weaponId = wid
+  }
+
+  const trimOrNull = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  const mounted = weaponId != null ? (body.mounted !== undefined ? Boolean(body.mounted) : true) : false
+  const created = await weaponsRepository.createAccessory({
+    userId,
+    weaponId,
+    mounted,
+    category,
+    name,
+    brand: trimOrNull(body.brand),
+    serialNumber: trimOrNull(body.serialNumber),
+    batteryType: trimOrNull(body.batteryType),
+    notes: trimOrNull(body.notes),
+  })
+  return c.json(created, 201)
+})
+
+weapons.patch('/accessories/:accessoryId', async (c) => {
+  const userId = getUserId(c)
+  const accessoryId = Number(c.req.param('accessoryId'))
+  const existing = await weaponsRepository.getAccessory(accessoryId, userId)
+  if (!existing) return c.json({ error: 'Accessory not found' }, 404)
+
+  const body = await c.req.json()
+  const patch: Record<string, unknown> = {}
+  const trimOrNull = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+
+  if (body.name !== undefined) {
+    const name = typeof body.name === 'string' ? body.name.trim() : ''
+    if (!name) return c.json({ error: 'name cannot be empty' }, 400)
+    patch.name = name
+  }
+  if (body.category !== undefined) {
+    const category = typeof body.category === 'string' ? body.category.trim().toLowerCase() : ''
+    if (!VALID_ACCESSORY_CATEGORIES.has(category)) {
+      return c.json({ error: `category must be one of: ${[...VALID_ACCESSORY_CATEGORIES].join(', ')}` }, 400)
+    }
+    patch.category = category
+  }
+  if (body.weaponId !== undefined) {
+    if (body.weaponId === null || body.weaponId === '') {
+      patch.weaponId = null
+      patch.mounted = false
+    } else {
+      const wid = Number(body.weaponId)
+      if (!Number.isInteger(wid) || wid <= 0) {
+        return c.json({ error: 'weaponId must be a valid weapon ID' }, 400)
+      }
+      const weapon = await weaponsRepository.getWeapon(wid, userId)
+      if (!weapon) return c.json({ error: 'Weapon not found' }, 404)
+      patch.weaponId = wid
+      if (body.mounted === undefined && existing.weaponId == null) {
+        patch.mounted = true
+      }
+    }
+  }
+  if (body.mounted !== undefined) {
+    const nextWeaponId = patch.weaponId !== undefined ? patch.weaponId : existing.weaponId
+    patch.mounted = nextWeaponId != null ? Boolean(body.mounted) : false
+  }
+  if (body.brand !== undefined) patch.brand = trimOrNull(body.brand)
+  if (body.serialNumber !== undefined) patch.serialNumber = trimOrNull(body.serialNumber)
+  if (body.batteryType !== undefined) patch.batteryType = trimOrNull(body.batteryType)
+  if (body.notes !== undefined) patch.notes = trimOrNull(body.notes)
+
+  const updated = await weaponsRepository.updateAccessory(accessoryId, userId, patch)
+  if (!updated) return c.json({ error: 'Accessory not found' }, 404)
+  return c.json(updated)
+})
+
+weapons.delete('/accessories/:accessoryId', async (c) => {
+  const userId = getUserId(c)
+  const accessoryId = Number(c.req.param('accessoryId'))
+  const existing = await weaponsRepository.getAccessory(accessoryId, userId)
+  if (!existing) return c.json({ error: 'Accessory not found' }, 404)
+  await weaponsRepository.deleteAccessory(accessoryId, userId)
+  return new Response(null, { status: 204 })
+})
+
+weapons.get('/:id/magazines', async (c) => {
+  const userId = getUserId(c)
+  const id = Number(c.req.param('id'))
+  const weapon = await weaponsRepository.getWeapon(id, userId)
+  if (!weapon) return c.json({ error: 'Not found' }, 404)
+  return c.json(await weaponsRepository.listMagazines(id, userId))
+})
+
+weapons.post('/:id/magazines', async (c) => {
+  const userId = getUserId(c)
+  const id = Number(c.req.param('id'))
+  const weapon = await weaponsRepository.getWeapon(id, userId)
+  if (!weapon) return c.json({ error: 'Not found' }, 404)
+
+  const body = await c.req.json()
+  let quantity = 1
+  if (body.quantity !== undefined) {
+    if (body.quantity === null || body.quantity === '') {
+      return c.json({ error: 'quantity must be a positive integer' }, 400)
+    }
+    const q = Number(body.quantity)
+    if (!Number.isInteger(q) || q < 1) {
+      return c.json({ error: 'quantity must be a positive integer' }, 400)
+    }
+    quantity = q
+  }
+
+  let capacity: number | null = null
+  if (body.capacity !== undefined && body.capacity !== null && body.capacity !== '') {
+    const cap = Number(body.capacity)
+    if (!Number.isInteger(cap) || cap < 1) {
+      return c.json({ error: 'capacity must be a positive integer' }, 400)
+    }
+    capacity = cap
+  }
+
+  const trimOrNull = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  const created = await weaponsRepository.createMagazine({
+    weaponId: id,
+    userId,
+    quantity,
+    capacity,
+    brand: trimOrNull(body.brand),
+    notes: trimOrNull(body.notes),
+  })
+  return c.json(created, 201)
+})
+
+weapons.patch('/:id/magazines/:magId', async (c) => {
+  const userId = getUserId(c)
+  const id = Number(c.req.param('id'))
+  const magId = Number(c.req.param('magId'))
+  const weapon = await weaponsRepository.getWeapon(id, userId)
+  if (!weapon) return c.json({ error: 'Not found' }, 404)
+
+  const body = await c.req.json()
+  const patch: Record<string, unknown> = {}
+  const trimOrNull = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+
+  if (body.quantity !== undefined) {
+    if (body.quantity === null || body.quantity === '') {
+      return c.json({ error: 'quantity must be a positive integer' }, 400)
+    }
+    const q = Number(body.quantity)
+    if (!Number.isInteger(q) || q < 1) {
+      return c.json({ error: 'quantity must be a positive integer' }, 400)
+    }
+    patch.quantity = q
+  }
+  if (body.capacity !== undefined) {
+    if (body.capacity === null || body.capacity === '') {
+      patch.capacity = null
+    } else {
+      const cap = Number(body.capacity)
+      if (!Number.isInteger(cap) || cap < 1) {
+        return c.json({ error: 'capacity must be a positive integer' }, 400)
+      }
+      patch.capacity = cap
+    }
+  }
+  if (body.brand !== undefined) patch.brand = trimOrNull(body.brand)
+  if (body.notes !== undefined) patch.notes = trimOrNull(body.notes)
+
+  const updated = await weaponsRepository.updateMagazine(magId, id, userId, patch)
+  if (!updated) return c.json({ error: 'Magazine not found' }, 404)
+  return c.json(updated)
+})
+
+weapons.delete('/:id/magazines/:magId', async (c) => {
+  const userId = getUserId(c)
+  const id = Number(c.req.param('id'))
+  const magId = Number(c.req.param('magId'))
+  const weapon = await weaponsRepository.getWeapon(id, userId)
+  if (!weapon) return c.json({ error: 'Not found' }, 404)
+  await weaponsRepository.deleteMagazine(magId, id, userId)
+  return new Response(null, { status: 204 })
+})
+
+weapons.get('/:id/accessories', async (c) => {
+  const userId = getUserId(c)
+  const id = Number(c.req.param('id'))
+  const weapon = await weaponsRepository.getWeapon(id, userId)
+  if (!weapon) return c.json({ error: 'Not found' }, 404)
+  return c.json(await weaponsRepository.listWeaponAccessories(id, userId))
 })
 
 weapons.get('/:id/history', async (c) => {

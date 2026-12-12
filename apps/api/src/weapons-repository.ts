@@ -4,6 +4,8 @@ import {
   weaponCleanings,
   weaponMaintenanceSchedules,
   weaponMaintenanceLogs,
+  weaponMagazines,
+  weaponAccessories,
   rangeDayStrings,
   rangeDaySessions,
   ammoTypes,
@@ -136,6 +138,65 @@ export type CreateCleaningData = {
 
 export type WeaponMaintenanceSchedule = typeof weaponMaintenanceSchedules.$inferSelect
 export type WeaponMaintenanceLog = typeof weaponMaintenanceLogs.$inferSelect
+
+export const ACCESSORY_CATEGORIES = [
+  'optic',
+  'holster',
+  'light',
+  'sling',
+  'suppressor',
+  'part',
+  'other',
+] as const
+export type AccessoryCategory = (typeof ACCESSORY_CATEGORIES)[number]
+
+export type WeaponMagazine = typeof weaponMagazines.$inferSelect
+export type WeaponAccessory = typeof weaponAccessories.$inferSelect
+
+export type CreateMagazineData = {
+  weaponId: number
+  userId: number
+  quantity: number
+  capacity?: number | null
+  brand?: string | null
+  notes?: string | null
+}
+
+export type UpdateMagazineData = {
+  quantity?: number
+  capacity?: number | null
+  brand?: string | null
+  notes?: string | null
+}
+
+export type CreateAccessoryData = {
+  userId: number
+  weaponId?: number | null
+  mounted?: boolean
+  category: string
+  name: string
+  brand?: string | null
+  serialNumber?: string | null
+  batteryType?: string | null
+  notes?: string | null
+}
+
+export type UpdateAccessoryData = {
+  weaponId?: number | null
+  mounted?: boolean
+  category?: string
+  name?: string
+  brand?: string | null
+  serialNumber?: string | null
+  batteryType?: string | null
+  notes?: string | null
+}
+
+export type WeaponGearSummary = {
+  magazinesByWeaponId: Record<number, WeaponMagazine[]>
+  accessoriesByWeaponId: Record<number, WeaponAccessory[]>
+  unassignedAccessories: WeaponAccessory[]
+}
 
 export type CreateMaintenanceScheduleData = {
   weaponId: number
@@ -578,5 +639,186 @@ export const weaponsRepository = {
           eq(weaponMaintenanceLogs.userId, userId),
         ),
       )
+  },
+
+  async getGearSummary(userId: number): Promise<WeaponGearSummary> {
+    const [userWeapons, mags, accs] = await Promise.all([
+      db.select({ id: weapons.id }).from(weapons).where(eq(weapons.userId, userId)),
+      db
+        .select()
+        .from(weaponMagazines)
+        .where(eq(weaponMagazines.userId, userId))
+        .orderBy(asc(weaponMagazines.id)),
+      db
+        .select()
+        .from(weaponAccessories)
+        .where(eq(weaponAccessories.userId, userId))
+        .orderBy(asc(weaponAccessories.id)),
+    ])
+
+    const magazinesByWeaponId: Record<number, WeaponMagazine[]> = {}
+    const accessoriesByWeaponId: Record<number, WeaponAccessory[]> = {}
+    const unassignedAccessories: WeaponAccessory[] = []
+
+    for (const w of userWeapons) {
+      magazinesByWeaponId[w.id] = []
+      accessoriesByWeaponId[w.id] = []
+    }
+    for (const m of mags) {
+      if (!magazinesByWeaponId[m.weaponId]) magazinesByWeaponId[m.weaponId] = []
+      magazinesByWeaponId[m.weaponId].push(m)
+    }
+    for (const a of accs) {
+      if (a.weaponId == null) {
+        unassignedAccessories.push(a)
+      } else {
+        if (!accessoriesByWeaponId[a.weaponId]) accessoriesByWeaponId[a.weaponId] = []
+        accessoriesByWeaponId[a.weaponId].push(a)
+      }
+    }
+
+    return {
+      magazinesByWeaponId,
+      accessoriesByWeaponId,
+      unassignedAccessories,
+    }
+  },
+
+  async listMagazines(weaponId: number, userId: number): Promise<WeaponMagazine[]> {
+    return db
+      .select()
+      .from(weaponMagazines)
+      .where(and(eq(weaponMagazines.weaponId, weaponId), eq(weaponMagazines.userId, userId)))
+      .orderBy(asc(weaponMagazines.id))
+  },
+
+  async createMagazine(data: CreateMagazineData): Promise<WeaponMagazine> {
+    const now = new Date()
+    const [row] = await db
+      .insert(weaponMagazines)
+      .values({
+        weaponId: data.weaponId,
+        userId: data.userId,
+        quantity: data.quantity,
+        capacity: data.capacity ?? null,
+        brand: data.brand ?? null,
+        notes: data.notes ?? null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning()
+    return row
+  },
+
+  async updateMagazine(
+    magId: number,
+    weaponId: number,
+    userId: number,
+    data: UpdateMagazineData,
+  ): Promise<WeaponMagazine | null> {
+    const patch: Record<string, unknown> = { updatedAt: new Date() }
+    if (data.quantity !== undefined) patch.quantity = data.quantity
+    if (data.capacity !== undefined) patch.capacity = data.capacity
+    if (data.brand !== undefined) patch.brand = data.brand
+    if (data.notes !== undefined) patch.notes = data.notes
+
+    const [updated] = await db
+      .update(weaponMagazines)
+      .set(patch as any)
+      .where(
+        and(
+          eq(weaponMagazines.id, magId),
+          eq(weaponMagazines.weaponId, weaponId),
+          eq(weaponMagazines.userId, userId),
+        ),
+      )
+      .returning()
+    return updated ?? null
+  },
+
+  async deleteMagazine(magId: number, weaponId: number, userId: number): Promise<void> {
+    await db
+      .delete(weaponMagazines)
+      .where(
+        and(
+          eq(weaponMagazines.id, magId),
+          eq(weaponMagazines.weaponId, weaponId),
+          eq(weaponMagazines.userId, userId),
+        ),
+      )
+  },
+
+  async listAllAccessories(userId: number): Promise<WeaponAccessory[]> {
+    return db
+      .select()
+      .from(weaponAccessories)
+      .where(eq(weaponAccessories.userId, userId))
+      .orderBy(asc(weaponAccessories.id))
+  },
+
+  async listWeaponAccessories(weaponId: number, userId: number): Promise<WeaponAccessory[]> {
+    return db
+      .select()
+      .from(weaponAccessories)
+      .where(and(eq(weaponAccessories.weaponId, weaponId), eq(weaponAccessories.userId, userId)))
+      .orderBy(asc(weaponAccessories.id))
+  },
+
+  async getAccessory(accessoryId: number, userId: number): Promise<WeaponAccessory | null> {
+    const [row] = await db
+      .select()
+      .from(weaponAccessories)
+      .where(and(eq(weaponAccessories.id, accessoryId), eq(weaponAccessories.userId, userId)))
+    return row ?? null
+  },
+
+  async createAccessory(data: CreateAccessoryData): Promise<WeaponAccessory> {
+    const now = new Date()
+    const [row] = await db
+      .insert(weaponAccessories)
+      .values({
+        userId: data.userId,
+        weaponId: data.weaponId ?? null,
+        mounted: data.weaponId != null ? (data.mounted ?? true) : false,
+        category: data.category,
+        name: data.name,
+        brand: data.brand ?? null,
+        serialNumber: data.serialNumber ?? null,
+        batteryType: data.batteryType ?? null,
+        notes: data.notes ?? null,
+        createdAt: now,
+        updatedAt: now,
+      })
+      .returning()
+    return row
+  },
+
+  async updateAccessory(
+    accessoryId: number,
+    userId: number,
+    data: UpdateAccessoryData,
+  ): Promise<WeaponAccessory | null> {
+    const patch: Record<string, unknown> = { updatedAt: new Date() }
+    if (data.weaponId !== undefined) patch.weaponId = data.weaponId
+    if (data.mounted !== undefined) patch.mounted = data.mounted
+    if (data.category !== undefined) patch.category = data.category
+    if (data.name !== undefined) patch.name = data.name
+    if (data.brand !== undefined) patch.brand = data.brand
+    if (data.serialNumber !== undefined) patch.serialNumber = data.serialNumber
+    if (data.batteryType !== undefined) patch.batteryType = data.batteryType
+    if (data.notes !== undefined) patch.notes = data.notes
+
+    const [updated] = await db
+      .update(weaponAccessories)
+      .set(patch as any)
+      .where(and(eq(weaponAccessories.id, accessoryId), eq(weaponAccessories.userId, userId)))
+      .returning()
+    return updated ?? null
+  },
+
+  async deleteAccessory(accessoryId: number, userId: number): Promise<void> {
+    await db
+      .delete(weaponAccessories)
+      .where(and(eq(weaponAccessories.id, accessoryId), eq(weaponAccessories.userId, userId)))
   },
 }

@@ -17,6 +17,8 @@ function resetTables() {
     'weapon_cleanings',
     'weapon_maintenance_schedules',
     'weapon_maintenance_logs',
+    'weapon_magazines',
+    'weapon_accessories',
     'ammo_types',
     'ammo_transactions',
     'ammo_ledger_entries',

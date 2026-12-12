@@ -7,6 +7,8 @@ import {
   weaponCleanings,
   weaponMaintenanceSchedules,
   weaponMaintenanceLogs,
+  weaponMagazines,
+  weaponAccessories,
   ammoTypes,
   ammoTransactions,
   ammoLedgerEntries,
@@ -30,11 +32,23 @@ function getUserId(c: Context): number {
 
 app.get('/export', async (c) => {
   const userId = getUserId(c)
-  const [weaponsRows, cleaningsRows, maintSchedulesRows, maintLogsRows, ammoTypesRows, txRows, sessionsRows] = await Promise.all([
+  const [
+    weaponsRows,
+    cleaningsRows,
+    maintSchedulesRows,
+    maintLogsRows,
+    magazinesRows,
+    accessoriesRows,
+    ammoTypesRows,
+    txRows,
+    sessionsRows,
+  ] = await Promise.all([
     db.select().from(weapons).where(eq(weapons.userId, userId)),
     db.select().from(weaponCleanings).where(eq(weaponCleanings.userId, userId)),
     db.select().from(weaponMaintenanceSchedules).where(eq(weaponMaintenanceSchedules.userId, userId)),
     db.select().from(weaponMaintenanceLogs).where(eq(weaponMaintenanceLogs.userId, userId)),
+    db.select().from(weaponMagazines).where(eq(weaponMagazines.userId, userId)),
+    db.select().from(weaponAccessories).where(eq(weaponAccessories.userId, userId)),
     db.select().from(ammoTypes).where(eq(ammoTypes.userId, userId)),
     db.select().from(ammoTransactions).where(eq(ammoTransactions.userId, userId)),
     db.select().from(rangeDaySessions).where(eq(rangeDaySessions.userId, userId)),
@@ -52,6 +66,8 @@ app.get('/export', async (c) => {
     weaponCleanings: cleaningsRows,
     weaponMaintenanceSchedules: maintSchedulesRows,
     weaponMaintenanceLogs: maintLogsRows,
+    weaponMagazines: magazinesRows,
+    weaponAccessories: accessoriesRows,
     ammoTypes: ammoTypesRows,
     ammoTransactions: txRows,
     ammoLedgerEntries: ledgerRows,
@@ -73,6 +89,8 @@ app.post('/import', async (c) => {
   const hasMaintenanceData = Array.isArray(data.weaponMaintenanceSchedules) || Array.isArray(data.weaponMaintenanceLogs)
   const maintSchedulesIn: any[] = Array.isArray(data.weaponMaintenanceSchedules) ? data.weaponMaintenanceSchedules : []
   const maintLogsIn: any[] = Array.isArray(data.weaponMaintenanceLogs) ? data.weaponMaintenanceLogs : []
+  const magazinesIn: any[] = Array.isArray(data.weaponMagazines) ? data.weaponMagazines : []
+  const accessoriesIn: any[] = Array.isArray(data.weaponAccessories) ? data.weaponAccessories : []
   const ammoTypesIn: any[] = Array.isArray(data.ammoTypes) ? data.ammoTypes : []
   const txIn: any[] = Array.isArray(data.ammoTransactions) ? data.ammoTransactions : []
   const ledgerIn: any[] = Array.isArray(data.ammoLedgerEntries) ? data.ammoLedgerEntries : []
@@ -89,6 +107,8 @@ app.post('/import', async (c) => {
     await db.delete(weaponMaintenanceLogs).where(eq(weaponMaintenanceLogs.userId, userId))
     await db.delete(weaponMaintenanceSchedules).where(eq(weaponMaintenanceSchedules.userId, userId))
     await db.delete(weaponCleanings).where(eq(weaponCleanings.userId, userId))
+    await db.delete(weaponMagazines).where(eq(weaponMagazines.userId, userId))
+    await db.delete(weaponAccessories).where(eq(weaponAccessories.userId, userId))
     const userTxIds = (await db.select({ id: ammoTransactions.id }).from(ammoTransactions).where(eq(ammoTransactions.userId, userId))).map(r => r.id)
     if (userTxIds.length) await db.delete(ammoLedgerEntries).where(inArray(ammoLedgerEntries.transactionId, userTxIds))
     await db.delete(ammoTransactions).where(eq(ammoTransactions.userId, userId))
@@ -354,6 +374,42 @@ app.post('/import', async (c) => {
     }
   }
 
+  let importedMagazineCount = 0
+  for (const m of magazinesIn) {
+    const newWeaponId = weaponIdMap.get(m.weaponId)
+    if (!newWeaponId) continue
+    await db.insert(weaponMagazines).values({
+      weaponId: newWeaponId,
+      userId,
+      quantity: Math.max(1, Math.floor(Number(m.quantity ?? 1) || 1)),
+      capacity: m.capacity != null ? Math.floor(Number(m.capacity)) : null,
+      brand: m.brand ?? null,
+      notes: m.notes ?? null,
+      createdAt: m.createdAt ? new Date(m.createdAt) : new Date(),
+      updatedAt: new Date(),
+    })
+    importedMagazineCount++
+  }
+
+  let importedAccessoryCount = 0
+  for (const a of accessoriesIn) {
+    const newWeaponId = a.weaponId != null ? (weaponIdMap.get(a.weaponId) ?? null) : null
+    await db.insert(weaponAccessories).values({
+      userId,
+      weaponId: newWeaponId,
+      mounted: newWeaponId != null ? (a.mounted !== undefined ? Boolean(a.mounted) : true) : false,
+      category: a.category || 'other',
+      name: a.name || 'Accessory',
+      brand: a.brand ?? null,
+      serialNumber: a.serialNumber ?? null,
+      batteryType: a.batteryType ?? null,
+      notes: a.notes ?? null,
+      createdAt: a.createdAt ? new Date(a.createdAt) : new Date(),
+      updatedAt: new Date(),
+    })
+    importedAccessoryCount++
+  }
+
   for (const rs of rdStringsIn) {
     const newSessionId = sessionIdMap.get(rs.sessionId)
     const newTxId = txIdMap.get(rs.transactionId)
@@ -377,6 +433,8 @@ app.post('/import', async (c) => {
       weaponCleanings: cleaningsIn.length,
       weaponMaintenanceSchedules: importedScheduleCount,
       weaponMaintenanceLogs: importedLogCount,
+      weaponMagazines: importedMagazineCount,
+      weaponAccessories: importedAccessoryCount,
       ammoTypes: ammoTypeIdMap.size,
       rangeDaySessions: sessionIdMap.size,
       transactions: txIdMap.size,
