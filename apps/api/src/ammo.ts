@@ -1,7 +1,7 @@
 import { Hono } from 'hono'
 import { jwt } from 'hono/jwt'
 import { HTTPException } from 'hono/http-exception'
-import { ammoRepository } from './ammo-repository'
+import { ammoRepository, type RangeDayGearPlan } from './ammo-repository'
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret'
 
@@ -182,6 +182,83 @@ ammo.get('/inventory', async (c) => {
 
 // ── Range Day Sessions ───────────────────────────────────────────────────────
 
+function parseRangeGear(raw: unknown): { ok: true; value: RangeDayGearPlan | null } | { ok: false; error: string } {
+  if (raw === null) return { ok: true, value: null }
+  if (typeof raw !== 'object' || Array.isArray(raw)) {
+    return { ok: false, error: 'rangeGear must be an object or null' }
+  }
+  const obj = raw as Record<string, unknown>
+  const rawMags = obj.magazines === undefined ? [] : obj.magazines
+  const rawAccs = obj.accessories === undefined ? [] : obj.accessories
+  const rawEssentials = obj.essentials === undefined ? [] : obj.essentials
+  if (!Array.isArray(rawMags) || !Array.isArray(rawAccs) || !Array.isArray(rawEssentials)) {
+    return { ok: false, error: 'rangeGear magazines, accessories, and essentials must be arrays' }
+  }
+
+  const magazines: RangeDayGearPlan['magazines'] = []
+  for (const m of rawMags) {
+    if (!m || typeof m !== 'object') return { ok: false, error: 'Invalid magazine entry in rangeGear' }
+    const rec = m as Record<string, unknown>
+    const weaponId = Number(rec.weaponId)
+    const magazineId = Number(rec.magazineId)
+    const quantity = Math.floor(Number(rec.quantity))
+    if (!Number.isFinite(weaponId) || !Number.isFinite(magazineId) || !Number.isFinite(quantity) || quantity < 0) {
+      return { ok: false, error: 'Invalid magazine entry in rangeGear' }
+    }
+    magazines.push({
+      weaponId,
+      magazineId,
+      label: typeof rec.label === 'string' ? rec.label : 'Magazine',
+      quantity,
+      packed: Boolean(rec.packed),
+    })
+  }
+
+  const accessories: RangeDayGearPlan['accessories'] = []
+  for (const a of rawAccs) {
+    if (!a || typeof a !== 'object') return { ok: false, error: 'Invalid accessory entry in rangeGear' }
+    const rec = a as Record<string, unknown>
+    const weaponId = rec.weaponId == null ? null : Number(rec.weaponId)
+    const accessoryId = Number(rec.accessoryId)
+    if ((weaponId !== null && !Number.isFinite(weaponId)) || !Number.isFinite(accessoryId)) {
+      return { ok: false, error: 'Invalid accessory entry in rangeGear' }
+    }
+    accessories.push({
+      weaponId,
+      accessoryId,
+      name: typeof rec.name === 'string' ? rec.name : 'Accessory',
+      category: typeof rec.category === 'string' ? rec.category : 'other',
+      mounted: Boolean(rec.mounted),
+      packed: Boolean(rec.packed),
+    })
+  }
+
+  const essentials: RangeDayGearPlan['essentials'] = []
+  for (const e of rawEssentials) {
+    if (!e || typeof e !== 'object') return { ok: false, error: 'Invalid essential entry in rangeGear' }
+    const rec = e as Record<string, unknown>
+    const id = typeof rec.id === 'string' ? rec.id.trim() : ''
+    const label = typeof rec.label === 'string' ? rec.label.trim() : ''
+    if (!id || !label) return { ok: false, error: 'Each essential requires non-empty id and label' }
+    essentials.push({ id, label, packed: Boolean(rec.packed) })
+  }
+
+  const plan: RangeDayGearPlan = { magazines, accessories, essentials }
+  if (obj.packedWeaponIds !== undefined) {
+    if (!Array.isArray(obj.packedWeaponIds)) return { ok: false, error: 'packedWeaponIds must be an array' }
+    plan.packedWeaponIds = Array.from(
+      new Set(obj.packedWeaponIds.map(v => Number(v)).filter(v => Number.isFinite(v))),
+    )
+  }
+  if (obj.packedAmmoIds !== undefined) {
+    if (!Array.isArray(obj.packedAmmoIds)) return { ok: false, error: 'packedAmmoIds must be an array' }
+    plan.packedAmmoIds = Array.from(
+      new Set(obj.packedAmmoIds.map(v => Number(v)).filter(v => Number.isFinite(v))),
+    )
+  }
+  return { ok: true, value: plan }
+}
+
 // POST /ammo/range-days  — start a session
 ammo.post('/range-days', async (c) => {
   const userId = getUserId(c)
@@ -190,6 +267,13 @@ ammo.post('/range-days', async (c) => {
 
   if (!Array.isArray(ammoItems) || ammoItems.length === 0) {
     return c.json({ error: 'ammo is required and must be a non-empty array' }, 400)
+  }
+
+  let rangeGear: RangeDayGearPlan | null | undefined
+  if (body.rangeGear !== undefined) {
+    const parsed = parseRangeGear(body.rangeGear)
+    if (!parsed.ok) return c.json({ error: parsed.error }, 400)
+    rangeGear = parsed.value
   }
 
   // Aggregate requested quantities per ammo type (guard against duplicates / bad input)
@@ -224,14 +308,14 @@ ammo.post('/range-days', async (c) => {
       return c.json({ error: 'You already have a staged pack — start or delete it first' }, 409)
     }
     const pack = [...totalsByType.entries()].map(([ammoTypeId, quantity]) => ({ ammoTypeId, quantity }))
-    const session = await ammoRepository.createRangeDaySession({ userId, note, staged: true, stagedBag: pack })
+    const session = await ammoRepository.createRangeDaySession({ userId, note, staged: true, stagedBag: pack, rangeGear })
     await ammoRepository.createRangeDayWeapons(session.id, weapons)
     const broughtWeapons = await ammoRepository.listRangeDayWeapons(session.id)
     return c.json({ ...session, bag: [], weapons: broughtWeapons, transactions: [] }, 201)
   }
 
   // Create the session first
-  const session = await ammoRepository.createRangeDaySession({ userId, note })
+  const session = await ammoRepository.createRangeDaySession({ userId, note, rangeGear })
 
   // Record the guns brought to this session (optional)
   await ammoRepository.createRangeDayWeapons(session.id, weapons)
@@ -297,7 +381,24 @@ ammo.post('/range-days/:id/start', async (c) => {
   return c.json({ ...started, bag, weapons: broughtWeapons, transactions: [tx] }, 200)
 })
 
-// PATCH /ammo/range-days/:id — edit a staged pack (note/ammo/weapons)
+// PATCH /ammo/range-days/:id/gear — update rangeGear / packing checklist on staged or active sessions
+ammo.patch('/range-days/:id/gear', async (c) => {
+  const userId = getUserId(c)
+  const id = Number(c.req.param('id'))
+  const session = await ammoRepository.getRangeDaySession(id, userId)
+  if (!session) return c.json({ error: 'Not found' }, 404)
+  if (session.endedAt != null) return c.json({ error: 'Session already ended' }, 409)
+  const body = await c.req.json()
+  if (body.rangeGear === undefined) {
+    return c.json({ error: 'rangeGear is required' }, 400)
+  }
+  const parsed = parseRangeGear(body.rangeGear)
+  if (!parsed.ok) return c.json({ error: parsed.error }, 400)
+  const updated = await ammoRepository.updateRangeDayGear(id, parsed.value)
+  return c.json(updated)
+})
+
+// PATCH /ammo/range-days/:id — edit a staged pack (note/ammo/weapons/rangeGear)
 ammo.patch('/range-days/:id', async (c) => {
   const userId = getUserId(c)
   const id = Number(c.req.param('id'))
@@ -305,7 +406,12 @@ ammo.patch('/range-days/:id', async (c) => {
   if (!session) return c.json({ error: 'Not found' }, 404)
   if (session.startedAt != null) return c.json({ error: 'Only staged packs can be edited' }, 409)
   const body = await c.req.json()
-  const patch: { note?: string | null; weapons?: number[]; ammo?: { ammoTypeId: number; quantity: number }[] } = {}
+  const patch: {
+    note?: string | null
+    weapons?: number[]
+    ammo?: { ammoTypeId: number; quantity: number }[]
+    rangeGear?: RangeDayGearPlan | null
+  } = {}
   if (body.note !== undefined) patch.note = body.note ?? null
   if (body.weapons !== undefined) {
     if (!Array.isArray(body.weapons)) return c.json({ error: 'weapons must be an array' }, 400)
@@ -329,6 +435,11 @@ ammo.patch('/range-days/:id', async (c) => {
       }
     }
     patch.ammo = [...totalsByType.entries()].map(([ammoTypeId, quantity]) => ({ ammoTypeId, quantity }))
+  }
+  if (body.rangeGear !== undefined) {
+    const parsed = parseRangeGear(body.rangeGear)
+    if (!parsed.ok) return c.json({ error: parsed.error }, 400)
+    patch.rangeGear = parsed.value
   }
   const updated = await ammoRepository.updateStagedSession(id, patch)
   return c.json(updated)
