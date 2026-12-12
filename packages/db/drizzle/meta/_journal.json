@@ -29,6 +29,13 @@
       "when": 1797200000000,
       "tag": "0003_range_day_gear",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797300000000,
+      "tag": "0004_weapon_brand",
+      "breakpoints": true
     }
   ]
 }

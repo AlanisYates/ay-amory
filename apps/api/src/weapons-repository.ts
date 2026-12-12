@@ -109,6 +109,7 @@ export function buildWeaponFiringHistory(weapon: Weapon, rows: WeaponFiringRow[]
 export type CreateWeaponData = {
   userId: number
   name: string
+  brand?: string | null
   caliber: string
   type: string
   serialNumber?: string | null
@@ -118,6 +119,7 @@ export type CreateWeaponData = {
 
 export type UpdateWeaponData = {
   name?: string
+  brand?: string | null
   caliber?: string
   type?: string
   serialNumber?: string | null
@@ -348,6 +350,7 @@ export const weaponsRepository = {
       .values({
         userId: data.userId,
         name: data.name,
+        brand: data.brand ?? null,
         caliber: data.caliber,
         type: data.type,
         serialNumber: data.serialNumber ?? null,

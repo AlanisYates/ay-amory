@@ -106,6 +106,7 @@ export const weapons = pgTable('weapons', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').notNull().references(() => users.id),
   name: text('name').notNull(),
+  brand: text('brand'),
   caliber: text('caliber').notNull(),
   type: text('type').notNull(), // handgun | rifle | shotgun
   serialNumber: text('serial_number'),
