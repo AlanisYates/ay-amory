@@ -220,7 +220,7 @@ type RangeDaySession = {
 }
 
 type Weapon = {
-  id: number; userId: number; name: string; caliber: string
+  id: number; userId: number; name: string; brand: string | null; caliber: string
   type: string; serialNumber: string | null; notes: string | null
   cleaningIntervalRounds: number | null; cleaningIntervalDays: number | null
   initialRounds: number
@@ -765,7 +765,7 @@ function CaliberSelect({ value, onChange }: { value: string; onChange: (v: strin
           onChange={e => setCustomInput(e.target.value)}
           onKeyDown={e => {
             if (e.key === 'Enter') { e.preventDefault(); commitCustom() }
-            if (e.key === 'Escape') setAddingCustom(false)
+            if (e.key === 'Escape') { e.stopPropagation(); setAddingCustom(false) }
           }}
           className="flex-1 px-3 py-2 border rounded-lg text-sm"
         />
@@ -796,6 +796,136 @@ function CaliberSelect({ value, onChange }: { value: string; onChange: (v: strin
         </optgroup>
       )}
       <option value={ADD_CUSTOM_SENTINEL}>+ Add custom caliber…</option>
+    </select>
+  )
+}
+
+// ── BrandSelect ───────────────────────────────────────────────────────────
+
+const STANDARD_WEAPON_BRANDS: string[] = [
+  'Aero Precision',
+  'Benelli',
+  'Beretta',
+  'Browning',
+  'Canik',
+  'Colt',
+  'CZ',
+  'Daniel Defense',
+  'FN',
+  'Glock',
+  'Heckler & Koch',
+  'Henry',
+  'IWI',
+  'Kel-Tec',
+  'Kimber',
+  'Marlin',
+  'Mossberg',
+  'Remington',
+  'Ruger',
+  'Savage',
+  'Shadow Systems',
+  'Sig Sauer',
+  'Smith & Wesson',
+  'Springfield Armory',
+  'Staccato',
+  'Steyr',
+  'Taurus',
+  'Tikka',
+  'Walther',
+  'Winchester',
+  'ZEV Technologies',
+]
+
+const CUSTOM_WEAPON_BRANDS_KEY = 'ay_armory_custom_weapon_brands'
+
+function getCustomWeaponBrands(): string[] {
+  try {
+    return JSON.parse(localStorage.getItem(CUSTOM_WEAPON_BRANDS_KEY) || '[]')
+  } catch {
+    return []
+  }
+}
+
+function saveCustomWeaponBrands(list: string[]) {
+  localStorage.setItem(CUSTOM_WEAPON_BRANDS_KEY, JSON.stringify(list))
+}
+
+function BrandSelect({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const [customBrands, setCustomBrands] = useState<string[]>(getCustomWeaponBrands)
+  const [addingCustom, setAddingCustom] = useState(false)
+  const [customInput, setCustomInput] = useState('')
+
+  useEffect(() => {
+    if (value && !STANDARD_WEAPON_BRANDS.includes(value) && !customBrands.includes(value)) {
+      const updated = [...customBrands, value]
+      setCustomBrands(updated)
+      saveCustomWeaponBrands(updated)
+    }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [value])
+
+  const handleSelect = (e: React.ChangeEvent<HTMLSelectElement>) => {
+    if (e.target.value === ADD_CUSTOM_SENTINEL) {
+      setAddingCustom(true)
+      setCustomInput('')
+    } else {
+      onChange(e.target.value)
+    }
+  }
+
+  const commitCustom = () => {
+    const trimmed = customInput.trim()
+    if (!trimmed) { setAddingCustom(false); return }
+    if (!STANDARD_WEAPON_BRANDS.includes(trimmed) && !customBrands.includes(trimmed)) {
+      const updated = [...customBrands, trimmed]
+      setCustomBrands(updated)
+      saveCustomWeaponBrands(updated)
+    }
+    onChange(trimmed)
+    setAddingCustom(false)
+    setCustomInput('')
+  }
+
+  if (addingCustom) {
+    return (
+      <div className="flex gap-2">
+        <input
+          type="text"
+          autoFocus
+          placeholder="e.g. Palmetto State Armory"
+          value={customInput}
+          onChange={e => setCustomInput(e.target.value)}
+          onKeyDown={e => {
+            if (e.key === 'Enter') { e.preventDefault(); commitCustom() }
+            if (e.key === 'Escape') { e.stopPropagation(); setAddingCustom(false) }
+          }}
+          className="flex-1 px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900"
+        />
+        <button type="button" onClick={commitCustom}
+          className="px-3 py-2 bg-black text-white rounded-lg text-sm hover:opacity-80 cursor-pointer">
+          Add
+        </button>
+        <button type="button" onClick={() => setAddingCustom(false)}
+          className="px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer">
+          Cancel
+        </button>
+      </div>
+    )
+  }
+
+  return (
+    <select value={value} onChange={handleSelect}
+      className="px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm w-full bg-white dark:bg-neutral-900">
+      <option value="">None / Unspecified</option>
+      <optgroup label="Manufacturers">
+        {STANDARD_WEAPON_BRANDS.map(b => <option key={b} value={b}>{b}</option>)}
+      </optgroup>
+      {customBrands.length > 0 && (
+        <optgroup label="Custom">
+          {customBrands.map(b => <option key={b} value={b}>{b}</option>)}
+        </optgroup>
+      )}
+      <option value={ADD_CUSTOM_SENTINEL}>+ Custom brand…</option>
     </select>
   )
 }
@@ -4399,53 +4529,319 @@ function CaliberDetailView({ group, refreshKey = 0, onBack, onWeaponClick, onCha
   )
 }
 
-function NewWeaponForm({ onSuccess, onClose }: { onSuccess: () => void; onClose: () => void }) {
-  const [name, setName] = useState('')
-  const [caliber, setCaliber] = useState('')
-  const [type, setType] = useState('handgun')
-  const [serialNumber, setSerialNumber] = useState('')
-  const [notes, setNotes] = useState('')
-  const [initialRounds, setInitialRounds] = useState('')
+function WeaponFormModal({
+  weapon,
+  unassignedAccessories = [],
+  onClose,
+  onSaved,
+  onDelete,
+}: {
+  weapon?: Weapon | null
+  unassignedAccessories?: WeaponAccessory[]
+  onClose: () => void
+  onSaved: (saved: Weapon, opts?: { openGear?: boolean }) => Promise<void> | void
+  onDelete?: () => void
+}) {
+  const isEdit = Boolean(weapon)
+  const [name, setName] = useState(weapon?.name ?? '')
+  const [brand, setBrand] = useState(weapon?.brand ?? '')
+  const [caliber, setCaliber] = useState(weapon?.caliber ?? '')
+  const [type, setType] = useState(weapon?.type ?? 'handgun')
+  const [serialNumber, setSerialNumber] = useState(weapon?.serialNumber ?? '')
+  const [notes, setNotes] = useState(weapon?.notes ?? '')
+  const [initialRounds, setInitialRounds] = useState(
+    weapon && weapon.initialRounds > 0 ? String(weapon.initialRounds) : '',
+  )
+  const [safeGearOpen, setSafeGearOpen] = useState(false)
+  const [selectedGearIds, setSelectedGearIds] = useState<number[]>([])
+  const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
-  const submit = async (e: React.FormEvent) => {
-    e.preventDefault()
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !busy) onClose()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [busy, onClose])
+
+  const toggleGear = (accId: number) => {
+    setSelectedGearIds(prev => (prev.includes(accId) ? prev.filter(id => id !== accId) : [...prev, accId]))
+  }
+
+  const save = async (openGear = false) => {
     setError('')
-    if (!name || !caliber) { setError('Name and caliber are required'); return }
-    const res = await apiFetch('/weapons', {
-      method: 'POST',
-      body: JSON.stringify({
-        name, caliber, type,
-        serialNumber: serialNumber || null,
-        notes: notes || null,
-        initialRounds: initialRounds ? Math.max(0, Math.floor(Number(initialRounds))) : 0,
-      }),
+    const trimmedName = name.trim()
+    if (!trimmedName || !caliber) {
+      setError('Name and caliber are required')
+      return
+    }
+    setBusy(true)
+    const payload = {
+      name: trimmedName,
+      brand: brand.trim() || null,
+      caliber,
+      type,
+      serialNumber: serialNumber.trim() || null,
+      notes: notes.trim() || null,
+      initialRounds: initialRounds ? Math.max(0, Math.floor(Number(initialRounds))) : 0,
+    }
+
+    const res = await apiFetch(isEdit ? `/weapons/${weapon!.id}` : '/weapons', {
+      method: isEdit ? 'PATCH' : 'POST',
+      body: JSON.stringify(payload),
     })
-    if (!res.ok) { const d = await res.json(); setError(d.error || 'Error'); return }
-    onSuccess()
+
+    if (!res.ok) {
+      const d = await res.json().catch(() => ({ error: 'Failed to save weapon' }))
+      setError(d.error || 'Failed to save weapon')
+      setBusy(false)
+      return
+    }
+
+    const saved: Weapon = await res.json()
+
+    // On create, attach any selected gear from Safe
+    if (!isEdit && selectedGearIds.length > 0) {
+      await Promise.all(
+        selectedGearIds.map(accId =>
+          apiFetch(`/weapons/accessories/${accId}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ weaponId: saved.id, mounted: true }),
+          }).catch(() => {}),
+        ),
+      )
+    }
+
+    setBusy(false)
+    await onSaved(saved, { openGear })
+  }
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault()
+    save(false)
   }
 
   return (
-    <form onSubmit={submit} className="flex flex-col gap-3">
-      <input type="text" placeholder="Name (e.g. Glock 19)" value={name} required
-        onChange={e => setName(e.target.value)} className="px-3 py-2 border rounded-lg text-sm" />
-      <CaliberSelect value={caliber} onChange={setCaliber} />
-      <select value={type} onChange={e => setType(e.target.value)}
-        className="px-3 py-2 border rounded-lg text-sm bg-white dark:bg-neutral-900">
-        <option value="handgun">Handgun</option>
-        <option value="rifle">Rifle</option>
-        <option value="shotgun">Shotgun</option>
-      </select>
-      <input type="text" placeholder="Serial number (optional)" value={serialNumber}
-        onChange={e => setSerialNumber(e.target.value)} className="px-3 py-2 border rounded-lg text-sm" />
-      <input type="text" placeholder="Notes (optional)" value={notes}
-        onChange={e => setNotes(e.target.value)} className="px-3 py-2 border rounded-lg text-sm" />
-      <input type="text" inputMode="numeric" pattern="[0-9]*" placeholder="Initial rounds fired before tracking (optional)" value={initialRounds}
-        onChange={e => setInitialRounds(e.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''))} className="px-3 py-2 border rounded-lg text-sm" />
-      <p className="text-[11px] text-neutral-400 dark:text-neutral-500 -mt-2">If you already know this gun has e.g. 500 rounds, set it here. It will count toward total and cleaning due.</p>
-      {error && <p className="text-red-500 text-sm">{error}</p>}
-      <button type="submit" className="px-4 py-2 bg-black text-white rounded-lg text-sm hover:opacity-80 cursor-pointer">Create</button>
-    </form>
+    <div
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      onClick={() => { if (!busy) onClose() }}
+    >
+      <div
+        className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="p-5">
+          {/* Header */}
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">
+                {isEdit ? 'Edit Weapon' : 'New Weapon'}
+              </h3>
+              <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-0.5">
+                {isEdit ? weapon!.name : 'Add a firearm to your armory'}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => { if (!busy) onClose() }}
+              className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 text-xl leading-none cursor-pointer"
+              aria-label="Close"
+            >
+              ×
+            </button>
+          </div>
+
+          <form onSubmit={handleSubmit} className="mt-4 flex flex-col gap-3.5">
+            <div>
+              <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1">
+                Name <span className="text-red-500">*</span>
+              </label>
+              <input
+                type="text"
+                autoFocus
+                required
+                placeholder="e.g. Glock 19 Gen 5"
+                value={name}
+                onChange={e => setName(e.target.value)}
+                className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900"
+              />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1">
+                  Brand
+                </label>
+                <BrandSelect value={brand} onChange={setBrand} />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1">
+                  Type <span className="text-red-500">*</span>
+                </label>
+                <select
+                  value={type}
+                  onChange={e => setType(e.target.value)}
+                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900"
+                >
+                  <option value="handgun">Handgun</option>
+                  <option value="rifle">Rifle</option>
+                  <option value="shotgun">Shotgun</option>
+                </select>
+              </div>
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1">
+                Caliber <span className="text-red-500">*</span>
+              </label>
+              <CaliberSelect value={caliber} onChange={setCaliber} />
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1">
+                  Serial Number
+                </label>
+                <input
+                  type="text"
+                  placeholder="Optional"
+                  value={serialNumber}
+                  onChange={e => setSerialNumber(e.target.value)}
+                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1">
+                  Initial Rounds (pre-app)
+                </label>
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  pattern="[0-9]*"
+                  placeholder="0"
+                  value={initialRounds}
+                  onChange={e => setInitialRounds(e.target.value.replace(/\D/g, '').replace(/^0+(?=\d)/, ''))}
+                  className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900"
+                />
+              </div>
+            </div>
+            <p className="text-[11px] text-neutral-400 dark:text-neutral-500 -mt-2">
+              Rounds fired before tracking count toward total rounds and maintenance schedules.
+            </p>
+
+            <div>
+              <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1">
+                Notes
+              </label>
+              <textarea
+                rows={2}
+                placeholder="Optional notes (barrel length, finish, trigger, etc.)"
+                value={notes}
+                onChange={e => setNotes(e.target.value)}
+                className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900 resize-y"
+              />
+            </div>
+
+            {!isEdit && unassignedAccessories.length > 0 && (
+              <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50/70 dark:bg-neutral-800/40 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setSafeGearOpen(o => !o)}
+                  className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left text-xs font-medium text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100/70 dark:hover:bg-neutral-800 cursor-pointer transition-colors"
+                >
+                  <span className="flex items-center gap-2">
+                    <span>Attach gear from Safe</span>
+                    <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-neutral-200/80 dark:bg-neutral-700 text-neutral-600 dark:text-neutral-300 tabular-nums">
+                      {selectedGearIds.length > 0
+                        ? `${selectedGearIds.length} selected`
+                        : `${unassignedAccessories.length} available`}
+                    </span>
+                  </span>
+                  <span className="text-neutral-400 dark:text-neutral-500">{safeGearOpen ? '▾' : '▸'}</span>
+                </button>
+                {safeGearOpen && (
+                  <div className="border-t border-neutral-200 dark:border-neutral-700 divide-y divide-neutral-100 dark:divide-neutral-800 max-h-44 overflow-y-auto">
+                    {unassignedAccessories.map(acc => {
+                      const meta = getAccessoryCategoryMeta(acc.category)
+                      const checked = selectedGearIds.includes(acc.id)
+                      return (
+                        <label
+                          key={acc.id}
+                          className="flex items-center gap-2.5 px-3 py-2 text-xs cursor-pointer hover:bg-neutral-100/60 dark:hover:bg-neutral-800/70"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleGear(acc.id)}
+                            className="rounded border-neutral-300 dark:border-neutral-600 cursor-pointer"
+                          />
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${meta.chipClass}`}>
+                            {meta.label}
+                          </span>
+                          <span className="font-medium text-neutral-800 dark:text-neutral-100 truncate">
+                            {acc.name}
+                          </span>
+                          {acc.brand && (
+                            <span className="text-neutral-400 dark:text-neutral-500 truncate ml-auto">
+                              {acc.brand}
+                            </span>
+                          )}
+                        </label>
+                      )
+                    })}
+                  </div>
+                )}
+              </div>
+            )}
+
+            {error && <p className="text-red-500 text-xs">{error}</p>}
+
+            <div className="flex items-center justify-between gap-2 pt-3 mt-1 border-t border-neutral-100 dark:border-neutral-800 flex-wrap">
+              <div>
+                {isEdit && onDelete && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={onDelete}
+                    className="px-3 py-2 border border-red-200 dark:border-red-900 text-red-600 dark:text-red-400 rounded-lg text-xs font-medium hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer disabled:opacity-50"
+                  >
+                    Delete weapon
+                  </button>
+                )}
+              </div>
+              <div className="flex items-center gap-2 ml-auto flex-wrap">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onClose}
+                  className="px-3.5 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-50"
+                >
+                  Cancel
+                </button>
+                {!isEdit && (
+                  <button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => save(true)}
+                    className="px-3.5 py-2 border border-neutral-900 dark:border-neutral-200 text-neutral-900 dark:text-neutral-100 rounded-lg text-sm font-medium hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-50"
+                  >
+                    {busy ? 'Saving…' : 'Create & Add Gear →'}
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={busy}
+                  className="px-4 py-2 bg-black text-white rounded-lg text-sm font-medium hover:opacity-80 cursor-pointer disabled:opacity-50"
+                >
+                  {busy ? 'Saving…' : isEdit ? 'Save Changes' : 'Create'}
+                </button>
+              </div>
+            </div>
+          </form>
+        </div>
+      </div>
+    </div>
   )
 }
 
@@ -6006,10 +6402,8 @@ function GearModal({
 
 function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[]; onRefresh: () => void; onWeaponClick: (weaponId: number) => void }) {
   const confirmDialog = useConfirm()
-  const [showForm, setShowForm] = useState(false)
-  const [editingId, setEditingId] = useState<number | null>(null)
-  const [editData, setEditData] = useState<Partial<Weapon>>({})
-  const [error, setError] = useState('')
+  const [weaponModal, setWeaponModal] = useState<{ mode: 'create' } | { mode: 'edit'; weapon: Weapon } | null>(null)
+  const [gearModalWeapon, setGearModalWeapon] = useState<Weapon | null>(null)
   const [totals, setTotals] = useState<Record<number, number>>({})
   const [totalsLoading, setTotalsLoading] = useState(true)
   const [maintenance, setMaintenance] = useState<WeaponMaintenanceSummary>({})
@@ -6055,7 +6449,7 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
       .catch(() => {})
       .finally(() => { if (!cancelled) setTotalsLoading(false) })
     return () => { cancelled = true }
-  }, [])
+  }, [weapons])
 
   useEffect(() => {
     if (weapons.length === 0) { setMaintenanceLoading(false); return }
@@ -6079,22 +6473,6 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
     }
   }
 
-  const startEdit = (w: Weapon) => {
-    setEditingId(w.id)
-    setEditData({ name: w.name, caliber: w.caliber, type: w.type, serialNumber: w.serialNumber, notes: w.notes, initialRounds: w.initialRounds })
-  }
-
-  const saveEdit = async () => {
-    if (editingId == null) return
-    const res = await apiFetch(`/weapons/${editingId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(editData),
-    })
-    if (!res.ok) { const d = await res.json(); setError(d.error || 'Error'); return }
-    setEditingId(null)
-    onRefresh()
-  }
-
   const deleteWeapon = async (id: number) => {
     const target = weapons.find(w => w.id === id)
     const ok = await confirmDialog({
@@ -6116,19 +6494,11 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
     <div>
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Your Weapons</h3>
-        <button onClick={() => setShowForm(s => !s)}
+        <button onClick={() => setWeaponModal({ mode: 'create' })}
           className="text-sm px-3 py-1.5 bg-black text-white rounded-lg cursor-pointer hover:opacity-80">
           + New Weapon
         </button>
       </div>
-
-      {showForm && (
-        <QuickForm title="New Weapon" onClose={() => setShowForm(false)}>
-          <NewWeaponForm onSuccess={() => { setShowForm(false); onRefresh() }} onClose={() => setShowForm(false)} />
-        </QuickForm>
-      )}
-
-      {error && <p className="text-red-500 text-sm mb-2">{error}</p>}
 
       {weapons.length === 0 ? (
         <p className="text-sm text-neutral-500 dark:text-neutral-400">No weapons yet.</p>
@@ -6138,72 +6508,78 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
             const total = totals[w.id]
             return (
               <div key={w.id} className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm p-5 flex flex-col h-full">
-                {editingId === w.id ? (
-                  <div className="flex flex-col gap-2">
-                    <input value={editData.name ?? ''} onChange={e => setEditData(d => ({ ...d, name: e.target.value }))} className="px-2 py-1 border rounded text-sm bg-white dark:bg-neutral-900" placeholder="Name" />
-                    <CaliberSelect value={editData.caliber ?? ''} onChange={v => setEditData(d => ({ ...d, caliber: v }))} />
-                    <select value={editData.type ?? 'handgun'} onChange={e => setEditData(d => ({ ...d, type: e.target.value }))} className="px-2 py-1 border rounded text-sm bg-white dark:bg-neutral-900">
-                      <option value="handgun">Handgun</option>
-                      <option value="rifle">Rifle</option>
-                      <option value="shotgun">Shotgun</option>
-                    </select>
-                    <input value={editData.serialNumber ?? ''} onChange={e => setEditData(d => ({ ...d, serialNumber: e.target.value || null }))} className="px-2 py-1 border rounded text-sm bg-white dark:bg-neutral-900" placeholder="Serial" />
-                    <input value={editData.notes ?? ''} onChange={e => setEditData(d => ({ ...d, notes: e.target.value || null }))} className="px-2 py-1 border rounded text-sm bg-white dark:bg-neutral-900" placeholder="Notes" />
-                    <label className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1">Initial rounds (pre-app)
-                      <input type="text" inputMode="numeric" pattern="[0-9]*" value={editData.initialRounds ?? ''} onChange={e => setEditData(d => ({ ...d, initialRounds: e.target.value ? Number(e.target.value.replace(/\D/g, '')) : 0 }))} className="mt-1 px-2 py-1 border rounded text-sm w-full" placeholder="0" />
-                    </label>
-                    <div className="flex gap-2 mt-1">
-                      <button onClick={saveEdit} className="text-xs px-2 py-1 bg-black text-white rounded cursor-pointer hover:opacity-80">Save</button>
-                      <button onClick={() => setEditingId(null)} className="text-xs px-2 py-1 border rounded cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">Cancel</button>
+                <button type="button" onClick={() => onWeaponClick(w.id)}
+                  className="w-full text-left rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors cursor-pointer -m-1 p-1">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-lg font-bold text-neutral-900 dark:text-neutral-100 truncate">{w.name}</p>
+                      <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-0.5 truncate">
+                        {w.brand && <span className="text-neutral-500 dark:text-neutral-400 font-medium">{w.brand} · </span>}
+                        <span className="capitalize">{w.type}</span> · {w.caliber}
+                      </p>
                     </div>
+                    <span className="shrink-0 text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 px-2 py-0.5 rounded-full">{w.caliber}</span>
                   </div>
-                ) : (
-                  <>
-                    <button type="button" onClick={() => onWeaponClick(w.id)}
-                      className="w-full text-left rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors cursor-pointer -m-1 p-1">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-lg font-bold text-neutral-900 dark:text-neutral-100">{w.name}</p>
-                          <p className="text-xs text-neutral-400 dark:text-neutral-500 capitalize mt-0.5">{w.type} · {w.caliber}</p>
-                        </div>
-                        <span className="shrink-0 text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 px-2 py-0.5 rounded-full">{w.caliber}</span>
-                      </div>
-                    </button>
+                </button>
 
-                    <div className="mt-4">
-                      {totalsLoading && total === undefined ? (
-                        <div className="h-8 w-20 bg-neutral-100 dark:bg-neutral-800 animate-pulse rounded" />
-                      ) : (
-                        <p className="text-3xl font-bold text-neutral-900 dark:text-neutral-100">{total?.toLocaleString() ?? '0'}</p>
+                <div className="mt-4">
+                  {totalsLoading && total === undefined ? (
+                    <div className="h-8 w-20 bg-neutral-100 dark:bg-neutral-800 animate-pulse rounded" />
+                  ) : (
+                    <p className="text-3xl font-bold text-neutral-900 dark:text-neutral-100">{total?.toLocaleString() ?? '0'}</p>
+                  )}
+                  <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">rounds fired · total</p>
+                  {(w.initialRounds ?? 0) > 0 && !totalsLoading && (
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1">
+                      {w.initialRounds.toLocaleString()} prior + {Math.max(0, (total ?? 0) - w.initialRounds).toLocaleString()} tracked
+                    </p>
+                  )}
+                </div>
+
+                {w.serialNumber && <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-3">S/N: {w.serialNumber}</p>}
+                {w.notes && <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 truncate">{w.notes}</p>}
+
+                {(() => {
+                  const wMags = gearSummary.magazinesByWeaponId[w.id] ?? []
+                  const wAccs = gearSummary.accessoriesByWeaponId[w.id] ?? []
+                  const totalMags = wMags.reduce((sum, m) => sum + m.quantity, 0)
+                  const mountedAccs = wAccs.filter(a => a.mounted !== false)
+                  const unmountedCount = wAccs.length - mountedAccs.length
+                  if (totalMags === 0 && mountedAccs.length === 0 && unmountedCount === 0) return null
+                  const visibleMounted = mountedAccs.slice(0, 3)
+                  const extraMounted = mountedAccs.length - visibleMounted.length
+                  return (
+                    <div className="mt-2.5 flex items-center gap-1.5 flex-wrap">
+                      {totalMags > 0 && (
+                        <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 tabular-nums">
+                          {totalMags} {totalMags === 1 ? 'mag' : 'mags'}
+                        </span>
                       )}
-                      <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">rounds fired · total</p>
-                      {(w.initialRounds ?? 0) > 0 && !totalsLoading && (
-                        <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1">
-                          {w.initialRounds.toLocaleString()} prior + {Math.max(0, (total ?? 0) - w.initialRounds).toLocaleString()} tracked
-                        </p>
+                      {visibleMounted.map(acc => {
+                        const meta = getAccessoryCategoryMeta(acc.category)
+                        return (
+                          <span
+                            key={acc.id}
+                            title={`${meta.label}: ${acc.name}${acc.brand ? ` (${acc.brand})` : ''}`}
+                            className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full max-w-[200px] truncate ${meta.chipClass}`}
+                          >
+                            {meta.label} · {acc.name}
+                          </span>
+                        )
+                      })}
+                      {extraMounted > 0 && (
+                        <span className="inline-flex items-center text-[11px] px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 tabular-nums">
+                          +{extraMounted} more
+                        </span>
+                      )}
+                      {unmountedCount > 0 && (
+                        <span className="inline-flex items-center text-[11px] px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 tabular-nums">
+                          {unmountedCount} rotation
+                        </span>
                       )}
                     </div>
-
-                    {w.serialNumber && <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-3">S/N: {w.serialNumber}</p>}
-                    {w.notes && <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 truncate">{w.notes}</p>}
-
-                    {(() => {
-                      const wMags = gearSummary.magazinesByWeaponId[w.id] ?? []
-                      const wAccs = gearSummary.accessoriesByWeaponId[w.id] ?? []
-                      const totalMags = wMags.reduce((sum, m) => sum + m.quantity, 0)
-                      if (totalMags === 0 && wAccs.length === 0) return null
-                      const parts: string[] = []
-                      if (totalMags > 0) parts.push(`${totalMags} ${totalMags === 1 ? 'mag' : 'mags'}`)
-                      if (wAccs.length === 1) parts.push(wAccs[0].name)
-                      else if (wAccs.length > 1) parts.push(`${wAccs.length} gear`)
-                      return (
-                        <div className="mt-2.5 flex items-center gap-1.5 flex-wrap">
-                          <span className="inline-flex items-center gap-1 text-[11px] px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 truncate max-w-full">
-                            {parts.join(' · ')}
-                          </span>
-                        </div>
-                      )
-                    })()}
+                  )
+                })()}
 
                     {(() => {
                       if (totalsLoading || maintenanceLoading || total === undefined) {
@@ -6274,16 +6650,14 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                       )
                     })()}
 
-                    <div className="flex items-center gap-2 mt-4 pt-3 border-t border-neutral-100 dark:border-neutral-800 flex-wrap">
-                      <button onClick={() => onWeaponClick(w.id)} className="text-xs px-2 py-1 border rounded cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">
-                        Details
-                      </button>
-                      <button onClick={() => setMaintWeapon(w)} className="text-xs px-2 py-1 bg-blue-600 text-white rounded cursor-pointer hover:bg-blue-700">Maintenance</button>
-                      <button onClick={() => startEdit(w)} className="text-xs px-2 py-1 border rounded cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">Edit</button>
-                      <button onClick={() => deleteWeapon(w.id)} className="text-xs px-2 py-1 border border-red-200 text-red-600 rounded cursor-pointer hover:bg-red-50">Delete</button>
-                    </div>
-                  </>
-                )}
+                <div className="flex items-center gap-2 mt-4 pt-3 border-t border-neutral-100 dark:border-neutral-800 flex-wrap">
+                  <button onClick={() => onWeaponClick(w.id)} className="text-xs px-2 py-1 border rounded cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">
+                    Details
+                  </button>
+                  <button onClick={() => setMaintWeapon(w)} className="text-xs px-2 py-1 bg-blue-600 text-white rounded cursor-pointer hover:bg-blue-700">Maintenance</button>
+                  <button onClick={() => setWeaponModal({ mode: 'edit', weapon: w })} className="text-xs px-2 py-1 border rounded cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">Edit</button>
+                  <button onClick={() => deleteWeapon(w.id)} className="text-xs px-2 py-1 border border-red-200 text-red-600 rounded cursor-pointer hover:bg-red-50">Delete</button>
+                </div>
               </div>
             )
           })}
@@ -6422,6 +6796,37 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
         )
       })()}
 
+      {weaponModal && (
+        <WeaponFormModal
+          weapon={weaponModal.mode === 'edit' ? weaponModal.weapon : null}
+          unassignedAccessories={weaponModal.mode === 'create' ? gearSummary.unassignedAccessories : []}
+          onClose={() => setWeaponModal(null)}
+          onSaved={async (saved, opts) => {
+            setWeaponModal(null)
+            onRefresh()
+            await loadGearSummary()
+            if (opts?.openGear) {
+              setGearModalWeapon(saved)
+            }
+          }}
+        />
+      )}
+
+      {gearModalWeapon && (
+        <GearModal
+          weapon={gearModalWeapon}
+          weapons={weapons.some(w => w.id === gearModalWeapon.id) ? weapons : [...weapons, gearModalWeapon]}
+          magazines={gearSummary.magazinesByWeaponId[gearModalWeapon.id] ?? []}
+          accessories={gearSummary.accessoriesByWeaponId[gearModalWeapon.id] ?? []}
+          unassignedAccessories={gearSummary.unassignedAccessories}
+          onClose={() => setGearModalWeapon(null)}
+          onSaved={async () => {
+            await loadGearSummary()
+            onRefresh()
+          }}
+        />
+      )}
+
       {maintWeapon && (
         <MaintenanceModal
           weapon={maintWeapon}
@@ -6458,8 +6863,6 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
   const [unassignedAccessories, setUnassignedAccessories] = useState<WeaponAccessory[]>([])
   const [loading, setLoading] = useState(true)
   const [editing, setEditing] = useState(false)
-  const [editData, setEditData] = useState<Partial<Weapon>>({})
-  const [error, setError] = useState('')
   const [showMaintenance, setShowMaintenance] = useState(false)
   const [maintenanceInitialTab, setMaintenanceInitialTab] = useState<'log' | 'schedules' | undefined>(undefined)
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
@@ -6500,17 +6903,6 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
   }, [weaponId])
 
   useEffect(() => { load() }, [load])
-
-  const saveEdit = async () => {
-    const res = await apiFetch(`/weapons/${weaponId}`, {
-      method: 'PATCH',
-      body: JSON.stringify(editData),
-    })
-    if (!res.ok) { const d = await res.json(); setError(d.error || 'Error'); return }
-    setEditing(false)
-    onRefresh()
-    load()
-  }
 
   const deleteWeapon = async () => {
     const res = await apiFetch(`/weapons/${weaponId}`, { method: 'DELETE' })
@@ -6634,44 +7026,24 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
       <div className="min-w-0 md:col-span-2">
       {/* Weapon overview card */}
       <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-6 shadow-sm mb-8 md:mb-0 h-full">
-        {editing ? (
-          <div className="flex flex-col gap-2">
-            {error && <p className="text-red-500 text-sm">{error}</p>}
-            <input value={editData.name ?? ''} onChange={e => setEditData(d => ({ ...d, name: e.target.value }))} className="px-2 py-1 border rounded text-sm bg-white dark:bg-neutral-900" placeholder="Name" />
-            <CaliberSelect value={editData.caliber ?? ''} onChange={v => setEditData(d => ({ ...d, caliber: v }))} />
-            <select value={editData.type ?? 'handgun'} onChange={e => setEditData(d => ({ ...d, type: e.target.value }))} className="px-2 py-1 border rounded text-sm bg-white dark:bg-neutral-900">
-              <option value="handgun">Handgun</option>
-              <option value="rifle">Rifle</option>
-              <option value="shotgun">Shotgun</option>
-            </select>
-            <input value={editData.serialNumber ?? ''} onChange={e => setEditData(d => ({ ...d, serialNumber: e.target.value || null }))} className="px-2 py-1 border rounded text-sm bg-white dark:bg-neutral-900" placeholder="Serial" />
-            <input value={editData.notes ?? ''} onChange={e => setEditData(d => ({ ...d, notes: e.target.value || null }))} className="px-2 py-1 border rounded text-sm bg-white dark:bg-neutral-900" placeholder="Notes" />
-            <label className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1">Initial rounds (pre-app)
-              <input type="text" inputMode="numeric" pattern="[0-9]*" value={editData.initialRounds ?? ''} onChange={e => setEditData(d => ({ ...d, initialRounds: e.target.value ? Number(e.target.value.replace(/\D/g, '')) : 0 }))} className="mt-1 px-2 py-1 border rounded text-sm w-full" placeholder="0" />
-            </label>
-            <div className="flex gap-2 mt-1">
-              <button onClick={saveEdit} className="text-xs px-2 py-1 bg-black text-white rounded cursor-pointer hover:opacity-80">Save</button>
-              <button onClick={() => setEditing(false)} className="text-xs px-2 py-1 border rounded cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">Cancel</button>
-            </div>
-            <div className="mt-3 pt-3 border-t border-neutral-100 dark:border-neutral-800">
-              <button onClick={() => setShowDeleteConfirm(true)} className="text-xs px-2 py-1 border border-red-200 text-red-600 rounded cursor-pointer hover:bg-red-50">Delete weapon</button>
-            </div>
+        <div>
+          <div className="flex items-center gap-2">
+            <h2 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{weapon.name}</h2>
+            <button onClick={() => setEditing(true)} title="Edit weapon"
+              className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 cursor-pointer transition-colors">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07A4.5 4.5 0 018.738 17.5l-3.5.875.875-3.5a4.5 4.5 0 011.447-1.843L16.862 4.487z" /></svg>
+            </button>
           </div>
-        ) : (
-          <>
-            <div>
-              <div className="flex items-center gap-2">
-                <h2 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{weapon.name}</h2>
-                <button onClick={() => { setEditData({ name: weapon.name, caliber: weapon.caliber, type: weapon.type, serialNumber: weapon.serialNumber, notes: weapon.notes, initialRounds: weapon.initialRounds }); setEditing(true) }} title="Edit weapon"
-                  className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 cursor-pointer transition-colors">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07A4.5 4.5 0 018.738 17.5l-3.5.875.875-3.5a4.5 4.5 0 011.447-1.843L16.862 4.487z" /></svg>
-                </button>
-              </div>
-              <div className="flex items-center gap-2 mt-1 text-sm text-neutral-500 dark:text-neutral-400">
-                <span className="bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full capitalize">{weapon.type}</span>
-                <span className="bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full">{weapon.caliber}</span>
-                {weapon.serialNumber && <span>S/N: {weapon.serialNumber}</span>}
-              </div>
+          <div className="flex items-center gap-2 mt-1 text-sm text-neutral-500 dark:text-neutral-400 flex-wrap">
+            {weapon.brand && (
+              <span className="bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full font-medium text-neutral-700 dark:text-neutral-200">
+                {weapon.brand}
+              </span>
+            )}
+            <span className="bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full capitalize">{weapon.type}</span>
+            <span className="bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full">{weapon.caliber}</span>
+            {weapon.serialNumber && <span>S/N: {weapon.serialNumber}</span>}
+          </div>
               {weapon.notes && <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-2">{weapon.notes}</p>}
             {/* Rotation status */}
             <div className="mt-3 flex items-center gap-2 text-sm text-neutral-600 dark:text-neutral-400">
@@ -6733,12 +7105,9 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
                 <p className="text-[11px] text-neutral-500 dark:text-neutral-400">No maintenance schedule · tap to set up</p>
               )}
             </div>
-            </div>
-          </>
-        )}
+        </div>
       </div>
       </div>
-      {!editing && (
       <div className="min-w-0 flex flex-col gap-4 h-full">
             {/* Ammo through this gun */}
             <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-6 shadow-sm flex-1">
@@ -6790,7 +7159,6 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
               )}
             </div>
       </div>
-      )}
       </div>
 
       {/* Gear & Magazines */}
@@ -6999,6 +7367,21 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
         </div>
       )}
 
+      {editing && (
+        <WeaponFormModal
+          weapon={weapon}
+          onClose={() => setEditing(false)}
+          onSaved={async () => {
+            setEditing(false)
+            onRefresh()
+            await load()
+          }}
+          onDelete={() => {
+            setEditing(false)
+            setShowDeleteConfirm(true)
+          }}
+        />
+      )}
       {showMaintenance && (
         <MaintenanceModal
           weapon={weapon}

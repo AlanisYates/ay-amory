@@ -33,7 +33,7 @@ weapons.get('/', async (c) => {
 weapons.post('/', async (c) => {
   const userId = getUserId(c)
   const body = await c.req.json()
-  const { name, caliber, type, serialNumber, notes, initialRounds } = body
+  const { name, brand, caliber, type, serialNumber, notes, initialRounds } = body
 
   if (!name || !caliber || !type) {
     return c.json({ error: 'name, caliber, and type are required' }, 400)
@@ -45,9 +45,12 @@ weapons.post('/', async (c) => {
     return c.json({ error: 'initialRounds must be a non-negative number' }, 400)
   }
 
+  const normalizedBrand = typeof brand === 'string' && brand.trim() ? brand.trim() : null
+
   const weapon = await weaponsRepository.createWeapon({
     userId,
     name,
+    brand: normalizedBrand,
     caliber,
     type,
     serialNumber: serialNumber ?? null,
@@ -595,6 +598,9 @@ weapons.patch('/:id', async (c) => {
     return c.json({ error: 'initialRounds must be a non-negative number' }, 400)
   }
   if (body.initialRounds !== undefined && body.initialRounds !== null) body.initialRounds = Math.floor(Number(body.initialRounds))
+  if (body.brand !== undefined) {
+    body.brand = typeof body.brand === 'string' && body.brand.trim() ? body.brand.trim() : null
+  }
   const updated = await weaponsRepository.updateWeapon(id, userId, body)
   if (!updated) return c.json({ error: 'Not found' }, 404)
   return c.json(updated)

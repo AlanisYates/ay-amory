@@ -58,6 +58,9 @@ export async function ensureSchema(): Promise<void> {
   // Gun-location flow (load/shoot/return) needs this; harmless if present.
   await db.execute(sql.raw(`ALTER TABLE ammo_ledger_entries ADD COLUMN IF NOT EXISTS weapon_id INTEGER`))
 
+  // Optional firearm brand/manufacturer on weapons (additive).
+  await db.execute(sql.raw(`ALTER TABLE weapons ADD COLUMN IF NOT EXISTS brand TEXT`))
+
   // Tiered weapon maintenance schedules & logs (additive; legacy cleaning columns/table stay intact).
   await db.execute(
     sql.raw(`CREATE TABLE IF NOT EXISTS "weapon_maintenance_schedules" (

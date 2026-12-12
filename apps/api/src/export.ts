@@ -138,6 +138,7 @@ app.post('/import', async (c) => {
     const [created] = await db.insert(weapons).values({
       userId,
       name: w.name,
+      brand: typeof w.brand === 'string' && w.brand.trim() ? w.brand.trim() : null,
       caliber: w.caliber,
       type: w.type,
       serialNumber: w.serialNumber ?? null,
