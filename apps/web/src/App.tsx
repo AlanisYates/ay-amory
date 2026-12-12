@@ -302,6 +302,79 @@ function getAccessoryCategoryMeta(category: string) {
   return ACCESSORY_CATEGORY_META[category as AccessoryCategory] ?? ACCESSORY_CATEGORY_META.other
 }
 
+type ViewMode = 'card' | 'list'
+
+const FILTER_SELECT_CLASS = 'px-2.5 py-1.5 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200 focus:outline-none focus:ring-2 focus:ring-neutral-300 dark:focus:ring-neutral-600 cursor-pointer'
+
+function usePersistedView(storageKey: string, fallback: ViewMode = 'card'): [ViewMode, (view: ViewMode) => void] {
+  const [view, setViewState] = useState<ViewMode>(() => {
+    try {
+      const saved = localStorage.getItem(storageKey)
+      return saved === 'list' || saved === 'card' ? saved : fallback
+    } catch { return fallback }
+  })
+  const setView = useCallback((next: ViewMode) => {
+    setViewState(next)
+    try { localStorage.setItem(storageKey, next) } catch { /* private mode */ }
+  }, [storageKey])
+  return [view, setView]
+}
+
+function SearchIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <circle cx="11" cy="11" r="7" />
+      <path d="m20 20-3.5-3.5" />
+    </svg>
+  )
+}
+
+function GridViewIcon({ className = 'w-3.5 h-3.5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" className={className} aria-hidden="true">
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <rect x="14" y="14" width="7" height="7" rx="1.5" />
+    </svg>
+  )
+}
+
+function ListViewIcon({ className = 'w-3.5 h-3.5' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M8 6h13M8 12h13M8 18h13" />
+      <path d="M3 6h.01M3 12h.01M3 18h.01" />
+    </svg>
+  )
+}
+
+function ViewToggle({ value, onChange }: { value: ViewMode; onChange: (view: ViewMode) => void }) {
+  const options: { value: ViewMode; label: string }[] = [
+    { value: 'card', label: 'Cards' },
+    { value: 'list', label: 'List' },
+  ]
+  return (
+    <div className="inline-flex shrink-0 items-center rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 p-0.5" role="group" aria-label="View mode">
+      {options.map(option => {
+        const active = value === option.value
+        return (
+          <button
+            key={option.value}
+            type="button"
+            aria-pressed={active}
+            onClick={() => onChange(option.value)}
+            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md cursor-pointer transition-colors ${active ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'}`}
+          >
+            {option.value === 'card' ? <GridViewIcon /> : <ListViewIcon />}
+            {option.label}
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
 function formatMagazineLabel(m: WeaponMagazine): string {
   const parts: string[] = []
   if (m.capacity != null) parts.push(`${m.capacity}rd`)
@@ -6336,6 +6409,13 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
   })
   const [showAddSafeGear, setShowAddSafeGear] = useState(false)
   const [editingSafeGearId, setEditingSafeGearId] = useState<number | null>(null)
+  const [weaponSearch, setWeaponSearch] = useState('')
+  const [weaponType, setWeaponType] = useState('all')
+  const [weaponCaliber, setWeaponCaliber] = useState('all')
+  const [weaponBrand, setWeaponBrand] = useState('all')
+  const [weaponMaint, setWeaponMaint] = useState<'all' | 'due'>('all')
+  const [weaponSort, setWeaponSort] = useState<'name' | 'fired' | 'recent'>('name')
+  const [weaponView, setWeaponView] = usePersistedView('ay-armory-weapons-view')
 
   const loadGearSummary = useCallback(async () => {
     try {
@@ -6410,6 +6490,69 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
     onRefresh()
   }
 
+  const weaponTypes = useMemo(
+    () => [...new Set(weapons.map(w => w.type).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [weapons],
+  )
+  const weaponCalibers = useMemo(
+    () => [...new Set(weapons.map(w => w.caliber).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [weapons],
+  )
+  const weaponBrands = useMemo(
+    () => [...new Set(weapons.map(w => w.brand).filter((b): b is string => !!b))].sort((a, b) => a.localeCompare(b)),
+    [weapons],
+  )
+
+  const filteredWeapons = useMemo(() => {
+    const q = weaponSearch.trim().toLowerCase()
+    return weapons.filter(w => {
+      if (weaponType !== 'all' && w.type !== weaponType) return false
+      if (weaponCaliber !== 'all' && w.caliber !== weaponCaliber) return false
+      if (weaponBrand !== 'all' && (w.brand ?? '') !== weaponBrand) return false
+      if (weaponMaint === 'due') {
+        const evals = evalWeaponSchedules(w, totals[w.id] ?? 0, maintenance[w.id])
+        if (!evals.some(e => e.isDue)) return false
+      }
+      if (q) {
+        const haystack = [w.name, w.brand, w.caliber, w.serialNumber, w.notes]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+        if (!haystack.includes(q)) return false
+      }
+      return true
+    }).sort((a, b) => {
+      if (weaponSort === 'fired') return (totals[b.id] ?? 0) - (totals[a.id] ?? 0)
+      if (weaponSort === 'recent') return new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+      return a.name.localeCompare(b.name)
+    })
+  }, [weapons, weaponSearch, weaponType, weaponCaliber, weaponBrand, weaponMaint, weaponSort, totals, maintenance])
+
+  const clearWeaponFilters = () => {
+    setWeaponSearch('')
+    setWeaponType('all')
+    setWeaponCaliber('all')
+    setWeaponBrand('all')
+    setWeaponMaint('all')
+  }
+
+  const weaponMaintStatus = (w: Weapon): { label: string; cls: string } => {
+    if (totalsLoading || maintenanceLoading) {
+      return { label: '…', cls: 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400' }
+    }
+    const evals = evalWeaponSchedules(w, totals[w.id] ?? 0, maintenance[w.id])
+    if (evals.length === 0) {
+      return { label: 'No schedule', cls: 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400' }
+    }
+    if (evals.some(e => e.overdueRounds || e.overdueDays)) {
+      return { label: 'Overdue', cls: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' }
+    }
+    if (evals.some(e => e.isDue)) {
+      return { label: 'Due', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' }
+    }
+    return { label: 'OK', cls: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' }
+  }
+
   return (
     <div>
       <div className="flex items-center justify-between mb-4">
@@ -6423,10 +6566,122 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
       {weapons.length === 0 ? (
         <p className="text-sm text-neutral-500 dark:text-neutral-400">No weapons yet.</p>
       ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
-          {weapons.map(w => {
-            const total = totals[w.id]
-            return (
+        <>
+          <div className="mb-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-3 shadow-sm">
+            <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+              <div className="relative min-w-0 flex-1">
+                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-neutral-400 dark:text-neutral-500">
+                  <SearchIcon />
+                </span>
+                <input
+                  type="text"
+                  value={weaponSearch}
+                  onChange={e => setWeaponSearch(e.target.value)}
+                  placeholder="Search name, brand, caliber, serial, notes"
+                  className="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 py-2 pl-9 pr-3 text-sm text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-neutral-300 dark:focus:ring-neutral-600"
+                />
+              </div>
+              <ViewToggle value={weaponView} onChange={setWeaponView} />
+            </div>
+            <div className="mt-2 grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+              <select aria-label="Filter by type" value={weaponType} onChange={e => setWeaponType(e.target.value)} className={FILTER_SELECT_CLASS}>
+                <option value="all">All types</option>
+                {weaponTypes.map(t => <option key={t} value={t}>{t.charAt(0).toUpperCase() + t.slice(1)}</option>)}
+              </select>
+              <select aria-label="Filter by caliber" value={weaponCaliber} onChange={e => setWeaponCaliber(e.target.value)} className={FILTER_SELECT_CLASS}>
+                <option value="all">All calibers</option>
+                {weaponCalibers.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+              {weaponBrands.length > 0 && (
+                <select aria-label="Filter by brand" value={weaponBrand} onChange={e => setWeaponBrand(e.target.value)} className={FILTER_SELECT_CLASS}>
+                  <option value="all">All brands</option>
+                  {weaponBrands.map(b => <option key={b} value={b}>{b}</option>)}
+                </select>
+              )}
+              <select aria-label="Filter by maintenance status" value={weaponMaint} onChange={e => setWeaponMaint(e.target.value as 'all' | 'due')} className={FILTER_SELECT_CLASS}>
+                <option value="all">All maintenance</option>
+                <option value="due">Maintenance due</option>
+              </select>
+              <select aria-label="Sort weapons" value={weaponSort} onChange={e => setWeaponSort(e.target.value as 'name' | 'fired' | 'recent')} className={FILTER_SELECT_CLASS}>
+                <option value="name">Name (A–Z)</option>
+                <option value="fired">Most Fired</option>
+                <option value="recent">Recently Added</option>
+              </select>
+            </div>
+          </div>
+
+          {filteredWeapons.length === 0 ? (
+            <div className="rounded-xl border border-dashed border-neutral-300 dark:border-neutral-600 p-10 text-center">
+              <p className="mb-4 text-sm text-neutral-500 dark:text-neutral-400">No weapons match your filters.</p>
+              <button onClick={clearWeaponFilters} className="text-sm px-4 py-2 rounded-lg bg-black text-white hover:opacity-80 transition-opacity cursor-pointer">
+                Clear filters
+              </button>
+            </div>
+          ) : weaponView === 'list' ? (
+            <div className="overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm">
+              <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
+                {filteredWeapons.map(w => {
+                  const total = totals[w.id] ?? 0
+                  const wMags = gearSummary.magazinesByWeaponId[w.id] ?? []
+                  const totalMags = wMags.reduce((sum, m) => sum + m.quantity, 0)
+                  const mountedAccs = (gearSummary.accessoriesByWeaponId[w.id] ?? []).filter(a => a.mounted !== false)
+                  const status = weaponMaintStatus(w)
+                  return (
+                    <div
+                      key={w.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => onWeaponClick(w.id)}
+                      onKeyDown={e => {
+                        if (e.target !== e.currentTarget) return
+                        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onWeaponClick(w.id) }
+                      }}
+                      className="flex flex-col gap-2.5 px-4 py-3 cursor-pointer transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/60 focus:outline-none focus-visible:bg-neutral-50 dark:focus-visible:bg-neutral-800/60"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0 flex-1">
+                          <p className="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">{w.name}</p>
+                          <p className="mt-0.5 truncate text-xs text-neutral-400 dark:text-neutral-500">
+                            {w.brand && <span className="font-medium text-neutral-500 dark:text-neutral-400">{w.brand} · </span>}
+                            <span className="capitalize">{w.type}</span> · {w.caliber}
+                          </p>
+                        </div>
+                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${status.cls}`}>{status.label}</span>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                        <span className="text-xs text-neutral-600 dark:text-neutral-300 tabular-nums">
+                          <span className="font-semibold text-neutral-900 dark:text-neutral-100">
+                            {totalsLoading && totals[w.id] === undefined ? '—' : total.toLocaleString()}
+                          </span>{' '}rounds fired
+                        </span>
+                        {totalMags > 0 && (
+                          <span className="inline-flex items-center rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:text-neutral-300 tabular-nums">
+                            {totalMags} {totalMags === 1 ? 'mag' : 'mags'}
+                          </span>
+                        )}
+                        {mountedAccs.length > 0 && (
+                          <span className="inline-flex max-w-[220px] items-center truncate rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:text-neutral-300">
+                            {getAccessoryCategoryMeta(mountedAccs[0].category).label} · {mountedAccs[0].name}
+                            {mountedAccs.length > 1 ? ` +${mountedAccs.length - 1}` : ''}
+                          </span>
+                        )}
+                        <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto" onClick={e => e.stopPropagation()}>
+                          <button onClick={() => onWeaponClick(w.id)} className="text-[11px] px-2 py-1 border border-neutral-300 dark:border-neutral-600 rounded-md cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">Details</button>
+                          <button onClick={() => setMaintWeapon(w)} className="text-[11px] px-2 py-1 bg-blue-600 text-white rounded-md cursor-pointer hover:bg-blue-700">Maintenance</button>
+                          <button onClick={() => setWeaponModal({ mode: 'edit', weapon: w })} className="text-[11px] px-2 py-1 border border-neutral-300 dark:border-neutral-600 rounded-md cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">Edit</button>
+                          <button onClick={() => deleteWeapon(w.id)} className="text-[11px] px-2 py-1 border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 rounded-md cursor-pointer hover:bg-red-50 dark:hover:bg-red-950/30">Delete</button>
+                        </div>
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
+              {filteredWeapons.map(w => {
+                const total = totals[w.id]
+                return (
               <div key={w.id} className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm p-5 flex flex-col h-full">
                 <button type="button" onClick={() => onWeaponClick(w.id)}
                   className="w-full text-left rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors cursor-pointer -m-1 p-1">
@@ -6580,8 +6835,10 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                 </div>
               </div>
             )
-          })}
-        </div>
+              })}
+            </div>
+          )}
+        </>
       )}
 
       {/* Unassigned Gear (In Safe) */}
@@ -8572,6 +8829,12 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
   const [inventoryLoading, setInventoryLoading] = useState(true)
   const [activeAction, setActiveAction] = useState<QuickAction>(null)
   const [showPpr, setShowPpr] = useState(false)
+  const [ammoSearch, setAmmoSearch] = useState('')
+  const [ammoStock, setAmmoStock] = useState<'all' | 'in' | 'low' | 'empty'>('all')
+  const [ammoCaliber, setAmmoCaliber] = useState('all')
+  const [ammoBrand, setAmmoBrand] = useState('all')
+  const [ammoSort, setAmmoSort] = useState<'rounds' | 'caliber' | 'stock'>('rounds')
+  const [ammoView, setAmmoView] = usePersistedView('ay-armory-ammo-view')
   const [tab, setTab] = useState<TabKey>('home')
   const [viewingCaliberName, setViewingCaliberName] = useState<string | null>(null)
   const [viewingWeaponId, setViewingWeaponId] = useState<number | null>(null)
@@ -8661,6 +8924,51 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
       caliber, items, totalBalance: items.reduce((sum, i) => sum + i.balance, 0),
     }))
   }, [inventory])
+
+  const ammoCalibers = useMemo(
+    () => [...new Set(inventory.map(i => i.caliber).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [inventory],
+  )
+  const ammoBrands = useMemo(
+    () => [...new Set(inventory.map(i => i.brand).filter((b): b is string => !!b))].sort((a, b) => a.localeCompare(b)),
+    [inventory],
+  )
+
+  const filteredAmmoGroups = useMemo<CaliberGroup[]>(() => {
+    const q = ammoSearch.trim().toLowerCase()
+    const groups: CaliberGroup[] = []
+    for (const group of ammoGroups) {
+      if (ammoCaliber !== 'all' && group.caliber !== ammoCaliber) continue
+      const items = group.items.filter(item => {
+        if (ammoBrand !== 'all' && (item.brand ?? '') !== ammoBrand) return false
+        if (!q) return true
+        const haystack = [item.caliber, item.name, item.brand, item.grain != null ? `${item.grain}gr` : '', item.grain != null ? String(item.grain) : '']
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase()
+        return haystack.includes(q)
+      })
+      if (items.length === 0) continue
+      const totalBalance = items.reduce((sum, i) => sum + i.balance, 0)
+      if (ammoStock === 'in' && totalBalance <= 0) continue
+      if (ammoStock === 'low' && (totalBalance <= 0 || totalBalance > 199)) continue
+      if (ammoStock === 'empty' && totalBalance !== 0) continue
+      groups.push({ caliber: group.caliber, items, totalBalance })
+    }
+    groups.sort((a, b) => {
+      if (ammoSort === 'caliber') return a.caliber.localeCompare(b.caliber)
+      if (ammoSort === 'stock') return a.totalBalance - b.totalBalance
+      return b.totalBalance - a.totalBalance
+    })
+    return groups
+  }, [ammoGroups, ammoSearch, ammoStock, ammoCaliber, ammoBrand, ammoSort])
+
+  const clearAmmoFilters = () => {
+    setAmmoSearch('')
+    setAmmoStock('all')
+    setAmmoCaliber('all')
+    setAmmoBrand('all')
+  }
 
   const loadInventory = useCallback(async () => {
     setInventoryLoading(true)
@@ -8916,41 +9224,138 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
                 </>
               ) : (
                 <>
-                  <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                    {ammoGroups.map(group => (
-                      <div key={group.caliber} className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm overflow-hidden flex flex-col">
-                        <button
-                          onClick={() => go({ caliber: group.caliber })}
-                          className="flex-1 p-5 text-left hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-                        >
-                          <div className="flex items-start justify-between mb-1">
-                            <p className="text-lg font-bold text-neutral-900 dark:text-neutral-100">{group.caliber}</p>
-                            <span className="ml-2 shrink-0 text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 px-2 py-0.5 rounded-full">
-                              {group.items.length} type{group.items.length !== 1 ? 's' : ''}
-                            </span>
-                          </div>
-                          <p className={`text-3xl font-bold mt-2 ${balanceColor(group.totalBalance)}`}>
-                            {group.totalBalance.toLocaleString()}
-                          </p>
-                          <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">rounds · tap for details</p>
-                        </button>
-                        <div className="flex gap-2 px-3 py-3 border-t border-neutral-100 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-800">
-                          <button
-                            onClick={() => setActiveAction('adjust')}
-                            className="flex-1 text-xs px-2 py-1.5 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg hover:border-neutral-400 cursor-pointer"
-                          >
-                            Adjust
-                          </button>
+                  <div className="mb-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-3 shadow-sm">
+                    <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+                      <div className="relative min-w-0 flex-1">
+                        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-neutral-400 dark:text-neutral-500">
+                          <SearchIcon />
+                        </span>
+                        <input
+                          type="text"
+                          value={ammoSearch}
+                          onChange={e => setAmmoSearch(e.target.value)}
+                          placeholder="Search caliber, type, brand, grain"
+                          className="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 py-2 pl-9 pr-3 text-sm text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-neutral-300 dark:focus:ring-neutral-600"
+                        />
+                      </div>
+                      <ViewToggle value={ammoView} onChange={setAmmoView} />
+                    </div>
+                    <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
+                      <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 p-0.5" role="group" aria-label="Stock status">
+                        {(['all', 'in', 'low', 'empty'] as const).map(status => {
+                          const active = ammoStock === status
+                          return (
+                            <button
+                              key={status}
+                              type="button"
+                              aria-pressed={active}
+                              onClick={() => setAmmoStock(status)}
+                              className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer transition-colors ${active ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'}`}
+                            >
+                              {status === 'all' ? 'All' : status === 'in' ? 'In Stock' : status === 'low' ? 'Low' : 'Empty'}
+                            </button>
+                          )
+                        })}
+                      </div>
+                      <select aria-label="Filter by caliber" value={ammoCaliber} onChange={e => setAmmoCaliber(e.target.value)} className={FILTER_SELECT_CLASS}>
+                        <option value="all">All calibers</option>
+                        {ammoCalibers.map(c => <option key={c} value={c}>{c}</option>)}
+                      </select>
+                      {ammoBrands.length > 1 && (
+                        <select aria-label="Filter by brand" value={ammoBrand} onChange={e => setAmmoBrand(e.target.value)} className={FILTER_SELECT_CLASS}>
+                          <option value="all">All brands</option>
+                          {ammoBrands.map(b => <option key={b} value={b}>{b}</option>)}
+                        </select>
+                      )}
+                      <select aria-label="Sort ammo" value={ammoSort} onChange={e => setAmmoSort(e.target.value as 'rounds' | 'caliber' | 'stock')} className={FILTER_SELECT_CLASS}>
+                        <option value="rounds">Most Rounds</option>
+                        <option value="caliber">Caliber A–Z</option>
+                        <option value="stock">Lowest Stock</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  {filteredAmmoGroups.length === 0 ? (
+                    <div className="rounded-xl border border-dashed border-neutral-300 dark:border-neutral-600 p-10 text-center">
+                      <p className="mb-4 text-sm text-neutral-500 dark:text-neutral-400">No ammo matches your filters.</p>
+                      <button onClick={clearAmmoFilters} className="text-sm px-4 py-2 rounded-lg bg-black text-white hover:opacity-80 transition-opacity cursor-pointer">
+                        Clear filters
+                      </button>
+                    </div>
+                  ) : ammoView === 'list' ? (
+                    <div className="overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm">
+                      <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
+                        {filteredAmmoGroups.map(group => {
+                          const brands = [...new Set(group.items.map(i => i.brand).filter((b): b is string => !!b))]
+                          const grains = [...new Set(group.items.map(i => i.grain).filter((g): g is number => g != null))]
+                          const previewParts: string[] = []
+                          if (brands.length > 0) previewParts.push(brands.slice(0, 2).join(', ') + (brands.length > 2 ? ` +${brands.length - 2}` : ''))
+                          if (grains.length > 0) previewParts.push(grains.slice(0, 3).map(g => `${g}gr`).join(', ') + (grains.length > 3 ? '…' : ''))
+                          return (
+                            <button
+                              key={group.caliber}
+                              type="button"
+                              onClick={() => go({ caliber: group.caliber })}
+                              className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/60 cursor-pointer focus:outline-none focus-visible:bg-neutral-50 dark:focus-visible:bg-neutral-800/60"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">{group.caliber}</p>
+                                <p className="mt-0.5 truncate text-xs text-neutral-400 dark:text-neutral-500">
+                                  {group.items.length} type{group.items.length !== 1 ? 's' : ''}
+                                  {previewParts.length > 0 ? ` · ${previewParts.join(' · ')}` : ''}
+                                </p>
+                              </div>
+                              <div className="shrink-0 text-right">
+                                <p className={`text-lg font-bold leading-tight tabular-nums ${balanceColor(group.totalBalance)}`}>
+                                  {group.totalBalance.toLocaleString()}
+                                </p>
+                                <p className="text-[11px] text-neutral-400 dark:text-neutral-500">rounds</p>
+                              </div>
+                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0 text-neutral-300 dark:text-neutral-600" aria-hidden="true">
+                                <path d="m9 6 6 6-6 6" />
+                              </svg>
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
+                      {filteredAmmoGroups.map(group => (
+                        <div key={group.caliber} className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm overflow-hidden flex flex-col">
                           <button
                             onClick={() => go({ caliber: group.caliber })}
-                            className="flex-1 text-xs px-2 py-1.5 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg hover:border-neutral-400 cursor-pointer"
+                            className="flex-1 p-5 text-left hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
                           >
-                            History
+                            <div className="flex items-start justify-between mb-1">
+                              <p className="text-lg font-bold text-neutral-900 dark:text-neutral-100">{group.caliber}</p>
+                              <span className="ml-2 shrink-0 text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 px-2 py-0.5 rounded-full">
+                                {group.items.length} type{group.items.length !== 1 ? 's' : ''}
+                              </span>
+                            </div>
+                            <p className={`text-3xl font-bold mt-2 ${balanceColor(group.totalBalance)}`}>
+                              {group.totalBalance.toLocaleString()}
+                            </p>
+                            <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">rounds · tap for details</p>
                           </button>
+                          <div className="flex gap-2 px-3 py-3 border-t border-neutral-100 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-800">
+                            <button
+                              onClick={() => setActiveAction('adjust')}
+                              className="flex-1 text-xs px-2 py-1.5 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg hover:border-neutral-400 cursor-pointer"
+                            >
+                              Adjust
+                            </button>
+                            <button
+                              onClick={() => go({ caliber: group.caliber })}
+                              className="flex-1 text-xs px-2 py-1.5 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg hover:border-neutral-400 cursor-pointer"
+                            >
+                              History
+                            </button>
+                          </div>
                         </div>
-                      </div>
-                    ))}
-                  </div>
+                      ))}
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2 mt-6">
                     <button
                       onClick={() => setActiveAction(activeAction === 'expend' ? null : 'expend')}
