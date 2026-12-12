@@ -3384,6 +3384,8 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
   const [completeData, setCompleteData] = useState<{ endedAt: string; totals: Record<number, number> } | null>(null)
   const [showAcquire, setShowAcquire] = useState(false)
   const [bagOpen, setBagOpen] = useState(false)
+  const [gearOpen, setGearOpen] = useState(false)
+  const gearSectionRef = useRef<HTMLElement | null>(null)
   const [activeWeaponId, setActiveWeaponId] = useState<number | null>(null)
   // Redo-last memory, persisted per session so a refresh doesn't lose it.
   // Validated on read; cleared on End Range Day so revisits don't offer stale repeats.
@@ -3417,6 +3419,11 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
     ? strings.reduce((a, b) => (new Date(a.occurredAt) > new Date(b.occurredAt) ? a : b))
     : null
   const bagTotal = bag.reduce((s, b) => s + b.inBag, 0)
+  const gearMags = (session.rangeGear?.magazines ?? []).filter(m => m.quantity > 0)
+  const gearAccessories = session.rangeGear?.accessories ?? []
+  const gearEssentials = session.rangeGear?.essentials ?? []
+  const gearItemCount = gearMags.length + gearAccessories.length + gearEssentials.length
+  const hasRangeGear = !!session.rangeGear && gearItemCount > 0
 
   useEffect(() => {
     let cancelled = false
@@ -3558,29 +3565,82 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
       )}
 
       <header className="border-b border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900">
-        <div className="mx-auto max-w-4xl flex items-center justify-between px-6 min-h-16 py-2">
-          <div className="flex items-center gap-3 flex-wrap">
-            <button onClick={onBack} className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 cursor-pointer">← Back</button>
-            <h1 className="text-lg font-bold tracking-tight">Range Day</h1>
-            {session.note && <span className="text-neutral-500 dark:text-neutral-400 text-sm">· {session.note}</span>}
-            <span className="text-xs px-2 py-0.5 rounded-full bg-green-100 text-green-800 font-medium">Active</span>
-            <span className="text-xs px-2.5 py-1 rounded-full font-bold border border-neutral-300 dark:border-neutral-600 bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200" title="Rounds still in the bag">
-              🎒 {bagTotal.toLocaleString()} in bag
-            </span>
-            {sessionFiredTotal > 0 && (
-              <span className="text-xs px-2.5 py-1 rounded-full font-bold border border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300" title="Rounds fired this session">
-                {sessionFiredTotal.toLocaleString()} fired{sessionLastShot ? ` · last ${relativeTime(sessionLastShot.occurredAt)}` : ''}
+        {/* Top bar: Back | compact live title + elapsed | End */}
+        <div className="mx-auto max-w-4xl flex items-center justify-between gap-2 px-4 sm:px-6 min-h-14 py-2">
+          <button type="button" onClick={onBack}
+            className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer shrink-0 py-1 pr-1">
+            ← Back
+          </button>
+          <div className="min-w-0 flex-1 flex flex-col items-center text-center">
+            <div className="flex items-center justify-center gap-1.5 min-w-0 max-w-full">
+              <span className="relative flex h-2 w-2 shrink-0" aria-hidden="true">
+                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-500 opacity-60" />
+                <span className="relative inline-flex rounded-full h-2 w-2 bg-green-600" />
               </span>
+              <h1 className="text-sm sm:text-base font-bold tracking-tight truncate">Range Day</h1>
+              {session.startedAt && (
+                <span className="text-xs font-semibold tabular-nums text-green-700 dark:text-green-400 shrink-0">
+                  <TabElapsed start={session.startedAt} />
+                </span>
+              )}
+            </div>
+            {session.note && (
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate max-w-full">
+                {session.note}
+              </p>
             )}
           </div>
-          <button onClick={() => setShowEndModal(true)}
-            className="px-4 py-2 bg-red-600 text-white text-sm rounded-lg hover:bg-red-700 cursor-pointer shrink-0">
-            End Range Day
+          <button type="button" onClick={() => setShowEndModal(true)}
+            className="px-3 sm:px-4 py-1.5 sm:py-2 bg-red-600 text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-red-700 cursor-pointer shrink-0">
+            <span className="sm:hidden">End</span>
+            <span className="hidden sm:inline">End Range Day</span>
           </button>
+        </div>
+
+        {/* Slim stat strip */}
+        <div className="border-t border-neutral-100 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-950/40">
+          <div className="mx-auto max-w-4xl flex items-center gap-2 px-4 sm:px-6 py-2 overflow-x-auto">
+            <span
+              className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full font-semibold border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200 shrink-0 tabular-nums"
+              title="Rounds still in the bag"
+            >
+              <span className="text-neutral-400 dark:text-neutral-500 font-medium">In bag</span>
+              <span>{bagTotal.toLocaleString()}</span>
+            </span>
+            <span
+              className={`inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full font-semibold border shrink-0 tabular-nums ${
+                sessionFiredTotal > 0
+                  ? 'border-red-200 bg-red-50 text-red-700 dark:border-red-800 dark:bg-red-950 dark:text-red-300'
+                  : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400'
+              }`}
+              title="Rounds fired this session"
+            >
+              <span className={sessionFiredTotal > 0 ? 'font-medium opacity-80' : 'text-neutral-400 dark:text-neutral-500 font-medium'}>Fired</span>
+              <span>{sessionFiredTotal.toLocaleString()}</span>
+              {sessionLastShot && (
+                <span className="font-normal opacity-80">· {relativeTime(sessionLastShot.occurredAt)}</span>
+              )}
+            </span>
+            {hasRangeGear && (
+              <button
+                type="button"
+                onClick={() => {
+                  setGearOpen(true)
+                  requestAnimationFrame(() => {
+                    gearSectionRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                  })
+                }}
+                className="inline-flex items-center gap-1 text-xs px-2.5 py-1 rounded-full font-medium border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer shrink-0 ml-auto"
+              >
+                <span>Gear</span>
+                <span className="text-neutral-400 dark:text-neutral-500 tabular-nums">{gearItemCount}</span>
+              </button>
+            )}
+          </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl px-6 py-8 space-y-8">
+      <main className="mx-auto max-w-4xl px-4 sm:px-6 py-6 sm:py-8 space-y-8">
         {/* Per-weapon Load / Shoot / Return — single active focus */}
         <section>
           <h2 className="text-lg font-semibold mb-3">Weapons</h2>
@@ -3686,50 +3746,133 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
           )}
         </section>
 
-        {/* Bag collapsed out of the firing view — full table one tap away */}
+        {/* Bag collapsed out of the firing view — stacked responsive rows one tap away */}
         <section>
-          <details onToggle={e => setBagOpen((e.target as HTMLDetailsElement).open)}>
-            <summary className="flex items-center justify-between cursor-pointer">
+          <details open={bagOpen} onToggle={e => setBagOpen(e.currentTarget.open)}>
+            <summary className="flex items-center justify-between cursor-pointer list-none">
               <span className="text-lg font-semibold">🎒 Bag — {bagTotal.toLocaleString()} RDS</span>
               <span className="text-sm text-neutral-500 dark:text-neutral-400 underline">{bagOpen ? 'Hide contents' : 'Show contents'}</span>
             </summary>
             <div className="flex items-center justify-end mt-3 mb-3">
-              <button onClick={() => setShowAcquire(true)}
-                className="text-sm px-3 py-1.5 bg-black text-white rounded-lg hover:opacity-80 cursor-pointer">+ Buy More Ammo</button>
+              <button type="button" onClick={() => setShowAcquire(true)}
+                className="text-sm font-medium px-3.5 py-2 bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 rounded-lg hover:opacity-85 cursor-pointer">
+                + Buy More Ammo
+              </button>
             </div>
             {bag.length === 0 ? (
               <p className="text-neutral-400 dark:text-neutral-500 text-sm">No ammo in bag.</p>
             ) : (
-              <div className="overflow-x-auto rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900">
-                <table className="w-full text-sm">
-                  <thead>
-                    <tr className="border-b border-neutral-200 dark:border-neutral-700 text-left text-neutral-500 dark:text-neutral-400">
-                      <th className="px-4 py-3">Ammo Type</th>
-                      <th className="px-4 py-3">Caliber</th>
-                      <th className="px-4 py-3 text-right">Taken</th>
-                      <th className="px-4 py-3 text-right">Acquired</th>
-                      <th className="px-4 py-3 text-right font-semibold text-neutral-700 dark:text-neutral-300">In Bag</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {bag.map(b => {
-                      const type = typeForId(b.ammoTypeId)
-                      return (
-                        <tr key={b.ammoTypeId} className="border-b border-neutral-100 dark:border-neutral-800 last:border-0">
-                          <td className="px-4 py-3 font-medium">{type?.name ?? `Type #${b.ammoTypeId}`}</td>
-                          <td className="px-4 py-3 text-neutral-500 dark:text-neutral-400">{type?.caliber ?? '—'}</td>
-                          <td className="px-4 py-3 text-right text-neutral-600 dark:text-neutral-400">{b.taken}</td>
-                          <td className="px-4 py-3 text-right text-neutral-600 dark:text-neutral-400">{b.acquired}</td>
-                          <td className={`px-4 py-3 text-right font-bold ${balanceColor(b.inBag)}`}>{b.inBag}</td>
-                        </tr>
-                      )
-                    })}
-                  </tbody>
-                </table>
+              <div className="divide-y divide-neutral-100 dark:divide-neutral-800 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900">
+                {bag.map(b => {
+                  const type = typeForId(b.ammoTypeId)
+                  return (
+                    <div key={b.ammoTypeId} className="flex items-center justify-between gap-3 px-4 py-3">
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-medium truncate">
+                          {type?.name ?? `Type #${b.ammoTypeId}`}
+                          {type?.caliber && (
+                            <span className="text-neutral-500 dark:text-neutral-400 font-normal"> · {type.caliber}</span>
+                          )}
+                        </p>
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400 tabular-nums mt-0.5">
+                          Took {b.taken.toLocaleString()}
+                          {b.acquired > 0 ? ` · +${b.acquired.toLocaleString()} on-site` : ''}
+                        </p>
+                      </div>
+                      <div className="text-right shrink-0">
+                        <p className={`text-base font-bold tabular-nums leading-tight ${balanceColor(b.inBag)}`}>
+                          {b.inBag.toLocaleString()}
+                        </p>
+                        <p className="text-[11px] text-neutral-400 dark:text-neutral-500">in bag</p>
+                      </div>
+                    </div>
+                  )
+                })}
               </div>
             )}
           </details>
         </section>
+
+        {/* Gear Packed peek — quick bench pack-up reference */}
+        {hasRangeGear && (
+          <section ref={gearSectionRef}>
+            <details open={gearOpen} onToggle={e => setGearOpen(e.currentTarget.open)}>
+              <summary className="flex items-center justify-between cursor-pointer list-none">
+                <span className="text-lg font-semibold">Gear Packed — {gearItemCount}</span>
+                <span className="text-sm text-neutral-500 dark:text-neutral-400 underline">
+                  {gearOpen ? 'Hide gear' : 'Show gear'}
+                </span>
+              </summary>
+              <div className="mt-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 divide-y divide-neutral-100 dark:divide-neutral-800">
+                {gearMags.length > 0 && (
+                  <div className="px-4 py-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400 dark:text-neutral-500 mb-2">
+                      Magazines
+                    </p>
+                    <div className="space-y-1.5">
+                      {gearMags.map(m => {
+                        const w = weaponForId(m.weaponId)
+                        return (
+                          <div key={m.magazineId} className="flex items-center justify-between gap-2 text-sm">
+                            <div className="min-w-0">
+                              <span className="font-medium">{m.label}</span>
+                              {w && <span className="text-neutral-500 dark:text-neutral-400"> · {w.name}</span>}
+                            </div>
+                            <span className="text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 shrink-0">
+                              ×{m.quantity}
+                            </span>
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+                {gearAccessories.length > 0 && (
+                  <div className="px-4 py-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400 dark:text-neutral-500 mb-2">
+                      Accessories
+                    </p>
+                    <div className="space-y-1.5">
+                      {gearAccessories.map(a => {
+                        const w = a.weaponId != null ? weaponForId(a.weaponId) : null
+                        return (
+                          <div key={a.accessoryId} className="flex items-center justify-between gap-2 text-sm">
+                            <div className="min-w-0">
+                              <span className="font-medium">{a.name}</span>
+                              <span className="text-xs text-neutral-500 dark:text-neutral-400">
+                                {' '}· {getAccessoryCategoryMeta(a.category).label}{w ? ` · ${w.name}` : ''}
+                              </span>
+                            </div>
+                            {a.mounted && (
+                              <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 shrink-0">
+                                Mounted
+                              </span>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  </div>
+                )}
+                {gearEssentials.length > 0 && (
+                  <div className="px-4 py-3">
+                    <p className="text-xs font-semibold uppercase tracking-wide text-neutral-400 dark:text-neutral-500 mb-2">
+                      Essentials
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      {gearEssentials.map(e => (
+                        <span key={e.id}
+                          className="text-xs px-2.5 py-1 rounded-full border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                          {e.label}
+                        </span>
+                      ))}
+                    </div>
+                  </div>
+                )}
+              </div>
+            </details>
+          </section>
+        )}
       </main>
     </div>
   )
