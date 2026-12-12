@@ -15,6 +15,7 @@ import {
   rangeDaySessions,
   rangeDayWeapons,
   rangeDayStrings,
+  type RangeDayGearPlan,
 } from '@ay-armory/db'
 import { eq, inArray } from 'drizzle-orm'
 
@@ -119,6 +120,8 @@ app.post('/import', async (c) => {
 
   const weaponIdMap = new Map<number, number>()
   const ammoTypeIdMap = new Map<number, number>()
+  const magazineIdMap = new Map<number, number>()
+  const accessoryIdMap = new Map<number, number>()
   const sessionIdMap = new Map<number, number>()
   const txIdMap = new Map<number, number>()
   const scheduleIdMap = new Map<number, number>()
@@ -170,12 +173,105 @@ app.post('/import', async (c) => {
     ammoTypeIdMap.set(a.id, created.id)
   }
 
+  let importedMagazineCount = 0
+  for (const m of magazinesIn) {
+    const newWeaponId = weaponIdMap.get(m.weaponId)
+    if (!newWeaponId) continue
+    const [created] = await db.insert(weaponMagazines).values({
+      weaponId: newWeaponId,
+      userId,
+      quantity: Math.max(1, Math.floor(Number(m.quantity ?? 1) || 1)),
+      capacity: m.capacity != null ? Math.floor(Number(m.capacity)) : null,
+      brand: m.brand ?? null,
+      notes: m.notes ?? null,
+      createdAt: m.createdAt ? new Date(m.createdAt) : new Date(),
+      updatedAt: new Date(),
+    }).returning()
+    if (m.id != null) magazineIdMap.set(m.id, created.id)
+    importedMagazineCount++
+  }
+
+  let importedAccessoryCount = 0
+  for (const a of accessoriesIn) {
+    const newWeaponId = a.weaponId != null ? (weaponIdMap.get(a.weaponId) ?? null) : null
+    const [created] = await db.insert(weaponAccessories).values({
+      userId,
+      weaponId: newWeaponId,
+      mounted: newWeaponId != null ? (a.mounted !== undefined ? Boolean(a.mounted) : true) : false,
+      category: a.category || 'other',
+      name: a.name || 'Accessory',
+      brand: a.brand ?? null,
+      serialNumber: a.serialNumber ?? null,
+      batteryType: a.batteryType ?? null,
+      notes: a.notes ?? null,
+      createdAt: a.createdAt ? new Date(a.createdAt) : new Date(),
+      updatedAt: new Date(),
+    }).returning()
+    if (a.id != null) accessoryIdMap.set(a.id, created.id)
+    importedAccessoryCount++
+  }
+
+  const remapRangeGear = (raw: any): RangeDayGearPlan | null => {
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+    const magazines = Array.isArray(raw.magazines)
+      ? raw.magazines.map((m: any) => ({
+          weaponId: weaponIdMap.get(Number(m.weaponId)) ?? Number(m.weaponId),
+          magazineId: magazineIdMap.get(Number(m.magazineId)) ?? Number(m.magazineId),
+          label: typeof m.label === 'string' ? m.label : 'Magazine',
+          quantity: Math.max(0, Math.floor(Number(m.quantity ?? 0) || 0)),
+          packed: Boolean(m.packed),
+        }))
+      : []
+    const accessories = Array.isArray(raw.accessories)
+      ? raw.accessories.map((a: any) => ({
+          weaponId: a.weaponId != null ? (weaponIdMap.get(Number(a.weaponId)) ?? Number(a.weaponId)) : null,
+          accessoryId: accessoryIdMap.get(Number(a.accessoryId)) ?? Number(a.accessoryId),
+          name: typeof a.name === 'string' ? a.name : 'Accessory',
+          category: typeof a.category === 'string' ? a.category : 'other',
+          mounted: Boolean(a.mounted),
+          packed: Boolean(a.packed),
+        }))
+      : []
+    const essentials = Array.isArray(raw.essentials)
+      ? raw.essentials
+          .filter((e: any) => e && typeof e.id === 'string' && typeof e.label === 'string')
+          .map((e: any) => ({
+            id: e.id,
+            label: e.label,
+            packed: Boolean(e.packed),
+          }))
+      : []
+    const plan: RangeDayGearPlan = { magazines, accessories, essentials }
+    if (Array.isArray(raw.packedWeaponIds)) {
+      plan.packedWeaponIds = Array.from(
+        new Set(raw.packedWeaponIds.map((id: any) => weaponIdMap.get(Number(id)) ?? Number(id)).filter((n: number) => Number.isFinite(n))),
+      )
+    }
+    if (Array.isArray(raw.packedAmmoIds)) {
+      plan.packedAmmoIds = Array.from(
+        new Set(raw.packedAmmoIds.map((id: any) => ammoTypeIdMap.get(Number(id)) ?? Number(id)).filter((n: number) => Number.isFinite(n))),
+      )
+    }
+    return plan
+  }
+
   for (const s of sessionsIn) {
+    const isStaged = s.status === 'staged' && !s.startedAt
+    const status = s.status ?? (s.endedAt ? 'ended' : 'active')
+    const stagedBag = Array.isArray(s.stagedBag)
+      ? s.stagedBag.map((b: any) => ({
+          ammoTypeId: ammoTypeIdMap.get(Number(b.ammoTypeId)) ?? Number(b.ammoTypeId),
+          quantity: Number(b.quantity),
+        }))
+      : null
     const [created] = await db.insert(rangeDaySessions).values({
       userId,
       note: s.note ?? null,
-      startedAt: s.startedAt ? new Date(s.startedAt) : new Date(),
+      status,
+      startedAt: isStaged ? null : (s.startedAt ? new Date(s.startedAt) : new Date()),
       endedAt: s.endedAt ? new Date(s.endedAt) : null,
+      stagedBag,
+      rangeGear: remapRangeGear(s.rangeGear),
     }).returning()
     sessionIdMap.set(s.id, created.id)
   }
@@ -372,42 +468,6 @@ app.post('/import', async (c) => {
       })
       importedLogCount++
     }
-  }
-
-  let importedMagazineCount = 0
-  for (const m of magazinesIn) {
-    const newWeaponId = weaponIdMap.get(m.weaponId)
-    if (!newWeaponId) continue
-    await db.insert(weaponMagazines).values({
-      weaponId: newWeaponId,
-      userId,
-      quantity: Math.max(1, Math.floor(Number(m.quantity ?? 1) || 1)),
-      capacity: m.capacity != null ? Math.floor(Number(m.capacity)) : null,
-      brand: m.brand ?? null,
-      notes: m.notes ?? null,
-      createdAt: m.createdAt ? new Date(m.createdAt) : new Date(),
-      updatedAt: new Date(),
-    })
-    importedMagazineCount++
-  }
-
-  let importedAccessoryCount = 0
-  for (const a of accessoriesIn) {
-    const newWeaponId = a.weaponId != null ? (weaponIdMap.get(a.weaponId) ?? null) : null
-    await db.insert(weaponAccessories).values({
-      userId,
-      weaponId: newWeaponId,
-      mounted: newWeaponId != null ? (a.mounted !== undefined ? Boolean(a.mounted) : true) : false,
-      category: a.category || 'other',
-      name: a.name || 'Accessory',
-      brand: a.brand ?? null,
-      serialNumber: a.serialNumber ?? null,
-      batteryType: a.batteryType ?? null,
-      notes: a.notes ?? null,
-      createdAt: a.createdAt ? new Date(a.createdAt) : new Date(),
-      updatedAt: new Date(),
-    })
-    importedAccessoryCount++
   }
 
   for (const rs of rdStringsIn) {

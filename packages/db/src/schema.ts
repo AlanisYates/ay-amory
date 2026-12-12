@@ -22,6 +22,31 @@ export const ammoTypes = pgTable('ammo_types', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 })
 
+export type RangeDayGearPlan = {
+  magazines: {
+    weaponId: number
+    magazineId: number
+    label: string       // snapshot e.g. "17rd OEM"
+    quantity: number    // how many bringing
+    packed: boolean
+  }[]
+  accessories: {
+    weaponId: number | null
+    accessoryId: number
+    name: string        // snapshot e.g. "Safariland 6390RDS"
+    category: string
+    mounted: boolean
+    packed: boolean
+  }[]
+  essentials: {
+    id: string          // stable key e.g. "eyes", "ears", or custom slug
+    label: string       // e.g. "Eye protection", "Ear protection", "Targets"
+    packed: boolean
+  }[]
+  packedWeaponIds?: number[]
+  packedAmmoIds?: number[]
+}
+
 export const rangeDaySessions = pgTable('range_day_sessions', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').notNull().references(() => users.id),
@@ -33,6 +58,8 @@ export const rangeDaySessions = pgTable('range_day_sessions', {
   endedAt: timestamp('ended_at'),
   // Ammo pack list while staged (cleared on start; live bag comes from entries).
   stagedBag: json('staged_bag').$type<{ ammoTypeId: number; quantity: number }[]>(),
+  // Gear, magazines, accessories, essentials & packing checklist state (preserved across start).
+  rangeGear: json('range_gear').$type<RangeDayGearPlan | null>(),
 })
 
 export const ammoTransactions = pgTable('ammo_transactions', {

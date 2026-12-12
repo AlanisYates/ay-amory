@@ -35,6 +35,7 @@ export async function ensureSchema(): Promise<void> {
   // old NOT NULL started_at) get the fresh default first, then backfilled below.
   await db.execute(sql.raw(`ALTER TABLE range_day_sessions ADD COLUMN IF NOT EXISTS status TEXT DEFAULT 'staged'`))
   await db.execute(sql.raw(`ALTER TABLE range_day_sessions ADD COLUMN IF NOT EXISTS staged_bag JSONB`))
+  await db.execute(sql.raw(`ALTER TABLE range_day_sessions ADD COLUMN IF NOT EXISTS range_gear JSONB`))
   await db.execute(sql.raw(`ALTER TABLE range_day_sessions ALTER COLUMN started_at DROP NOT NULL`))
 
   // Backfill old rows that inherited status='staged' from the column default:

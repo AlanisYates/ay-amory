@@ -1,6 +1,7 @@
-import { db, ammoTypes, ammoTransactions, ammoLedgerEntries, rangeDaySessions, rangeDayWeapons, rangeDayStrings, weapons } from '@ay-armory/db'
+import { db, ammoTypes, ammoTransactions, ammoLedgerEntries, rangeDaySessions, rangeDayWeapons, rangeDayStrings, weapons, type RangeDayGearPlan } from '@ay-armory/db'
 import { eq, and, gte, lte, sql, inArray } from 'drizzle-orm'
 
+export type { RangeDayGearPlan }
 export type AmmoType = typeof ammoTypes.$inferSelect
 export type AmmoTransaction = typeof ammoTransactions.$inferSelect
 export type AmmoLedgerEntry = typeof ammoLedgerEntries.$inferSelect
@@ -217,7 +218,13 @@ export const ammoRepository = {
 
   // ── Range Day Sessions ────────────────────────────────────────────────────
 
-  async createRangeDaySession(data: { userId: number; note?: string | null; staged?: boolean; stagedBag?: { ammoTypeId: number; quantity: number }[] }): Promise<RangeDaySession> {
+  async createRangeDaySession(data: {
+    userId: number
+    note?: string | null
+    staged?: boolean
+    stagedBag?: { ammoTypeId: number; quantity: number }[]
+    rangeGear?: RangeDayGearPlan | null
+  }): Promise<RangeDaySession> {
     const [session] = await db
       .insert(rangeDaySessions)
       .values({
@@ -227,6 +234,7 @@ export const ammoRepository = {
         startedAt: data.staged ? null : new Date(),
         endedAt: null,
         stagedBag: data.staged ? (data.stagedBag ?? []) : null,
+        rangeGear: data.rangeGear ?? null,
       })
       .returning()
     return session
@@ -264,18 +272,38 @@ export const ammoRepository = {
 
   async updateStagedSession(
     id: number,
-    data: { note?: string | null; weapons?: number[]; ammo?: { ammoTypeId: number; quantity: number }[] },
+    data: {
+      note?: string | null
+      weapons?: number[]
+      ammo?: { ammoTypeId: number; quantity: number }[]
+      rangeGear?: RangeDayGearPlan | null
+    },
   ): Promise<RangeDaySession> {
     if (data.weapons !== undefined) {
       await db.delete(rangeDayWeapons).where(eq(rangeDayWeapons.sessionId, id))
       await this.createRangeDayWeapons(id, data.weapons)
     }
+    const setPatch: Partial<typeof rangeDaySessions.$inferInsert> = {
+      ...(data.note !== undefined ? { note: data.note } : {}),
+      ...(data.ammo !== undefined ? { stagedBag: data.ammo } : {}),
+      ...(data.rangeGear !== undefined ? { rangeGear: data.rangeGear } : {}),
+    }
+    if (Object.keys(setPatch).length === 0) {
+      const [session] = await db.select().from(rangeDaySessions).where(eq(rangeDaySessions.id, id))
+      return session
+    }
     const [session] = await db
       .update(rangeDaySessions)
-      .set({
-        ...(data.note !== undefined ? { note: data.note } : {}),
-        ...(data.ammo !== undefined ? { stagedBag: data.ammo } : {}),
-      })
+      .set(setPatch)
+      .where(eq(rangeDaySessions.id, id))
+      .returning()
+    return session
+  },
+
+  async updateRangeDayGear(id: number, rangeGear: RangeDayGearPlan | null): Promise<RangeDaySession> {
+    const [session] = await db
+      .update(rangeDaySessions)
+      .set({ rangeGear })
       .where(eq(rangeDaySessions.id, id))
       .returning()
     return session

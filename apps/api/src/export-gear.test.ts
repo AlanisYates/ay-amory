@@ -208,4 +208,97 @@ describe('Export & Import with weapon magazines and accessories', () => {
     expect(tables.weapon_magazines).toHaveLength(0)
     expect(tables.weapon_accessories).toHaveLength(0)
   })
+
+  it('round-trips rangeDaySessions.rangeGear on export & import with ID remapping and stays compatible with legacy sessions', async () => {
+    const backup = {
+      version: '1',
+      mode: 'replace',
+      weapons: [
+        { id: 5, name: 'Staccato P', caliber: '9mm', type: 'handgun', initialRounds: 0 },
+      ],
+      ammoTypes: [
+        { id: 7, name: 'Blazer Brass 124gr', caliber: '9mm', grain: 124, brand: 'CCI' },
+      ],
+      weaponMagazines: [
+        { id: 10, weaponId: 5, quantity: 4, capacity: 17, brand: 'OEM', notes: null },
+      ],
+      weaponAccessories: [
+        { id: 20, weaponId: 5, mounted: false, category: 'holster', name: 'Safariland 6390RDS', brand: 'Safariland' },
+        { id: 21, weaponId: null, mounted: false, category: 'other', name: 'Shot Timer', brand: 'CED' },
+      ],
+      rangeDaySessions: [
+        {
+          id: 30,
+          note: 'Match prep',
+          status: 'staged',
+          startedAt: null,
+          endedAt: null,
+          stagedBag: [{ ammoTypeId: 7, quantity: 200 }],
+          rangeGear: {
+            magazines: [{ weaponId: 5, magazineId: 10, label: '17rd OEM', quantity: 3, packed: true }],
+            accessories: [
+              { weaponId: 5, accessoryId: 20, name: 'Safariland 6390RDS', category: 'holster', mounted: false, packed: true },
+              { weaponId: null, accessoryId: 21, name: 'Shot Timer', category: 'other', mounted: false, packed: false },
+            ],
+            essentials: [
+              { id: 'eyes', label: 'Eye protection', packed: true },
+              { id: 'ears', label: 'Ear protection', packed: false },
+            ],
+            packedWeaponIds: [5],
+            packedAmmoIds: [7],
+          },
+        },
+        {
+          id: 31,
+          note: 'Legacy session without rangeGear',
+          startedAt: '2026-01-10T10:00:00.000Z',
+          endedAt: '2026-01-10T12:00:00.000Z',
+        },
+      ],
+    }
+
+    const importRes = await exportApp.request('/import', {
+      method: 'POST',
+      headers: await authHeader(),
+      body: JSON.stringify(backup),
+    })
+    expect(importRes.status).toBe(200)
+
+    const newWeaponId = tables.weapons[0].id
+    const newAmmoTypeId = tables.ammo_types[0].id
+    const newMagId = tables.weapon_magazines[0].id
+    const newHolsterId = tables.weapon_accessories.find(a => a.name === 'Safariland 6390RDS')!.id
+    const newTimerId = tables.weapon_accessories.find(a => a.name === 'Shot Timer')!.id
+
+    expect(newWeaponId).not.toBe(5)
+    expect(newAmmoTypeId).not.toBe(7)
+
+    const stagedSession = tables.range_day_sessions.find(s => s.note === 'Match prep')
+    expect(stagedSession?.status).toBe('staged')
+    expect(stagedSession?.startedAt).toBeNull()
+    expect(stagedSession?.stagedBag).toEqual([{ ammoTypeId: newAmmoTypeId, quantity: 200 }])
+    expect(stagedSession?.rangeGear).toEqual({
+      magazines: [{ weaponId: newWeaponId, magazineId: newMagId, label: '17rd OEM', quantity: 3, packed: true }],
+      accessories: [
+        { weaponId: newWeaponId, accessoryId: newHolsterId, name: 'Safariland 6390RDS', category: 'holster', mounted: false, packed: true },
+        { weaponId: null, accessoryId: newTimerId, name: 'Shot Timer', category: 'other', mounted: false, packed: false },
+      ],
+      essentials: [
+        { id: 'eyes', label: 'Eye protection', packed: true },
+        { id: 'ears', label: 'Ear protection', packed: false },
+      ],
+      packedWeaponIds: [newWeaponId],
+      packedAmmoIds: [newAmmoTypeId],
+    })
+
+    const legacySession = tables.range_day_sessions.find(s => s.note === 'Legacy session without rangeGear')
+    expect(legacySession?.rangeGear).toBeNull()
+
+    // Export also preserves rangeGear
+    const exportRes = await exportApp.request('/export', { headers: await authHeader() })
+    expect(exportRes.status).toBe(200)
+    const exported = await exportRes.json()
+    const exportedStaged = exported.rangeDaySessions.find((s: any) => s.note === 'Match prep')
+    expect(exportedStaged.rangeGear).toEqual(stagedSession?.rangeGear)
+  })
 })

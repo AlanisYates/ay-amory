@@ -152,10 +152,71 @@ type RangeDayString = {
 
 type GunLoaded = { weaponId: number; ammoTypeId: number; rounds: number; loadedAt?: string | null }
 
+type RangeDayGearPlan = {
+  magazines: {
+    weaponId: number
+    magazineId: number
+    label: string
+    quantity: number
+    packed: boolean
+  }[]
+  accessories: {
+    weaponId: number | null
+    accessoryId: number
+    name: string
+    category: string
+    mounted: boolean
+    packed: boolean
+  }[]
+  essentials: {
+    id: string
+    label: string
+    packed: boolean
+  }[]
+  packedWeaponIds?: number[]
+  packedAmmoIds?: number[]
+}
+
+const DEFAULT_RANGE_ESSENTIALS: { id: string; label: string }[] = [
+  { id: 'eyes', label: 'Eye protection' },
+  { id: 'ears', label: 'Ear protection' },
+  { id: 'targets', label: 'Targets' },
+  { id: 'tape', label: 'Staple gun / tape' },
+  { id: 'chamber-flags', label: 'Chamber flags' },
+  { id: 'batteries', label: 'Spare batteries' },
+  { id: 'lube-tools', label: 'Lube / tools' },
+]
+
+function computePackingProgress(detail: {
+  weapons?: { id: number }[]
+  bag?: { ammoTypeId: number }[]
+  rangeGear?: RangeDayGearPlan | null
+}): { packed: number; total: number } {
+  const weapons = detail.weapons ?? []
+  const bag = detail.bag ?? []
+  const gear = detail.rangeGear
+  const packedWeaponSet = new Set(gear?.packedWeaponIds ?? [])
+  const packedAmmoSet = new Set(gear?.packedAmmoIds ?? [])
+  const mags = (gear?.magazines ?? []).filter(m => m.quantity > 0)
+  const rotationGear = (gear?.accessories ?? []).filter(a => !a.mounted)
+  const essentials = gear?.essentials ?? []
+
+  const total = weapons.length + mags.length + rotationGear.length + bag.length + essentials.length
+  const packed =
+    weapons.filter(w => packedWeaponSet.has(w.id)).length +
+    mags.filter(m => m.packed).length +
+    rotationGear.filter(a => a.packed).length +
+    bag.filter(b => packedAmmoSet.has(b.ammoTypeId)).length +
+    essentials.filter(e => e.packed).length
+
+  return { packed, total }
+}
+
 type RangeDaySession = {
   id: number; note: string | null; startedAt: string | null; endedAt: string | null
   status?: 'staged' | 'active' | 'ended'
   bag?: BagItem[]; weapons?: Weapon[]; strings?: RangeDayString[]; gunLoaded?: GunLoaded[]
+  rangeGear?: RangeDayGearPlan | null
 }
 
 type Weapon = {
@@ -930,6 +991,7 @@ type StageInitial = {
   note: string | null
   weaponIds: number[]
   ammo: { ammoTypeId: number; quantity: number }[]
+  rangeGear?: RangeDayGearPlan | null
 }
 
 // Pack detail (weapons + bag) → wizard initial, shared by every edit path so a
@@ -940,6 +1002,7 @@ function packDetailToInit(id: number, d: any): StageInitial {
     note: d.note ?? null,
     weaponIds: (d.weapons ?? []).map((w: any) => w.id),
     ammo: (d.bag ?? []).map((b: any) => ({ ammoTypeId: b.ammoTypeId, quantity: b.inBag ?? b.taken ?? b.quantity ?? 0 })),
+    rangeGear: d.rangeGear ?? null,
   }
 }
 
@@ -1106,6 +1169,27 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
   const [ammoTypes, setAmmoTypes] = useState<AmmoType[]>([])
   const [weapons, setWeapons] = useState<Weapon[]>([])
   const [inventory, setInventory] = useState<InventoryItem[]>([])
+  const [gearSummary, setGearSummary] = useState<WeaponGearSummary>({
+    magazinesByWeaponId: {},
+    accessoriesByWeaponId: {},
+    unassignedAccessories: [],
+  })
+  const [maintSummary, setMaintSummary] = useState<WeaponMaintenanceSummary>({})
+  const [firingTotals, setFiringTotals] = useState<Record<number, number>>({})
+  const [magQtyById, setMagQtyById] = useState<Record<number, number>>({})
+  const [selectedAccIds, setSelectedAccIds] = useState<number[]>(() =>
+    (initial?.rangeGear?.accessories ?? []).filter(a => !a.mounted).map(a => a.accessoryId),
+  )
+  const [selectedEssentials, setSelectedEssentials] = useState<{ id: string; label: string; packed: boolean }[]>(() => {
+    if (initial?.rangeGear) {
+      return initial.rangeGear.essentials.map(e => ({ ...e }))
+    }
+    return [
+      { id: 'eyes', label: 'Eye protection', packed: false },
+      { id: 'ears', label: 'Ear protection', packed: false },
+    ]
+  })
+  const [customEssentialText, setCustomEssentialText] = useState('')
   const [rows, setRows] = useState<AmmoRow[]>([])
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(true)
@@ -1118,13 +1202,44 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
       apiFetch('/ammo/types'),
       apiFetch('/weapons'),
       apiFetch('/ammo/inventory'),
-    ]).then(async ([t, w, i]) => {
+      apiFetch('/weapons/gear-summary'),
+      apiFetch('/weapons/maintenance-summary'),
+      apiFetch('/weapons/firing-summary'),
+    ]).then(async ([t, w, i, g, m, f]) => {
       if (cancelled) return
       const types: AmmoType[] = t.ok ? await t.json() : []
       const wps: Weapon[] = w.ok ? await w.json() : []
       const inv: InventoryItem[] = i.ok ? await i.json() : []
-      setAmmoTypes(types); setWeapons(wps); setInventory(inv)
-      const stocked = types.filter(x => (inv.find(y => y.id === x.id)?.balance ?? 0) > 0)
+      const gear: WeaponGearSummary = g.ok
+        ? await g.json()
+        : { magazinesByWeaponId: {}, accessoriesByWeaponId: {}, unassignedAccessories: [] }
+      const maint: WeaponMaintenanceSummary = m.ok ? await m.json() : {}
+      const firingArr: { weaponId: number; totalRounds: number }[] = f.ok ? await f.json() : []
+      const totals: Record<number, number> = {}
+      for (const row of firingArr) totals[row.weaponId] = row.totalRounds
+
+      setAmmoTypes(types)
+      setWeapons(wps)
+      setInventory(inv)
+      setGearSummary(gear)
+      setMaintSummary(maint ?? {})
+      setFiringTotals(totals)
+
+      // Initialize magazine quantities from existing rangeGear when editing, or owned quantity for pre-selected weapons
+      const nextMagQty: Record<number, number> = {}
+      const savedMagById = new Map((initial?.rangeGear?.magazines ?? []).map(x => [x.magazineId, x.quantity]))
+      for (const wid of initial?.weaponIds ?? []) {
+        const wMags = gear.magazinesByWeaponId[wid] ?? []
+        for (const mag of wMags) {
+          if (initial?.rangeGear) {
+            nextMagQty[mag.id] = Math.min(mag.quantity, Math.max(0, savedMagById.get(mag.id) ?? 0))
+          } else {
+            nextMagQty[mag.id] = mag.quantity
+          }
+        }
+      }
+      setMagQtyById(nextMagQty)
+
       setRows([])
       if (initial?.ammo?.length) setRows(initial.ammo.map(a => ({ ammoTypeId: a.ammoTypeId, quantity: a.quantity })))
       setLoading(false)
@@ -1145,7 +1260,111 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
     : stockedTypes
 
   const toggleWeapon = (id: number) => {
-    setSelectedWeapons(prev => prev.includes(id) ? prev.filter(w => w !== id) : [...prev, id])
+    setSelectedWeapons(prev => {
+      const adding = !prev.includes(id)
+      if (adding) {
+        const wMags = gearSummary.magazinesByWeaponId[id] ?? []
+        if (wMags.length > 0) {
+          setMagQtyById(curr => {
+            const next = { ...curr }
+            for (const m of wMags) {
+              if (next[m.id] === undefined) next[m.id] = m.quantity
+            }
+            return next
+          })
+        }
+        return [...prev, id]
+      }
+      return prev.filter(w => w !== id)
+    })
+  }
+  const stepMagQty = (mag: WeaponMagazine, delta: number) => {
+    setMagQtyById(prev => {
+      const curr = prev[mag.id] ?? mag.quantity
+      const next = Math.max(0, Math.min(mag.quantity, curr + delta))
+      return { ...prev, [mag.id]: next }
+    })
+  }
+  const toggleAccId = (accessoryId: number) => {
+    setSelectedAccIds(prev => prev.includes(accessoryId) ? prev.filter(id => id !== accessoryId) : [...prev, accessoryId])
+  }
+  const toggleEssentialPreset = (preset: { id: string; label: string }) => {
+    setSelectedEssentials(prev =>
+      prev.some(e => e.id === preset.id)
+        ? prev.filter(e => e.id !== preset.id)
+        : [...prev, { id: preset.id, label: preset.label, packed: false }],
+    )
+  }
+  const addCustomEssential = () => {
+    const label = customEssentialText.trim()
+    if (!label) return
+    const slug = `custom-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'item'}-${Date.now().toString(36)}`
+    setSelectedEssentials(prev => [...prev, { id: slug, label, packed: false }])
+    setCustomEssentialText('')
+  }
+  const removeEssential = (id: string) => {
+    setSelectedEssentials(prev => prev.filter(e => e.id !== id))
+  }
+
+  const buildRangeGearPlan = (): RangeDayGearPlan => {
+    const prevMagPacked = new Map((initial?.rangeGear?.magazines ?? []).map(m => [m.magazineId, m.packed]))
+    const prevAccPacked = new Map((initial?.rangeGear?.accessories ?? []).map(a => [a.accessoryId, a.packed]))
+    const magazines: RangeDayGearPlan['magazines'] = []
+    const accessories: RangeDayGearPlan['accessories'] = []
+
+    for (const wid of selectedWeapons) {
+      const wMags = gearSummary.magazinesByWeaponId[wid] ?? []
+      for (const m of wMags) {
+        const qty = magQtyById[m.id] ?? m.quantity
+        if (qty > 0) {
+          magazines.push({
+            weaponId: wid,
+            magazineId: m.id,
+            label: formatMagazineLabel(m),
+            quantity: qty,
+            packed: prevMagPacked.get(m.id) ?? false,
+          })
+        }
+      }
+      const wAccs = gearSummary.accessoriesByWeaponId[wid] ?? []
+      for (const a of wAccs) {
+        const isMounted = a.mounted !== false
+        if (isMounted || selectedAccIds.includes(a.id)) {
+          accessories.push({
+            weaponId: wid,
+            accessoryId: a.id,
+            name: a.name,
+            category: a.category,
+            mounted: isMounted,
+            packed: isMounted ? true : (prevAccPacked.get(a.id) ?? false),
+          })
+        }
+      }
+    }
+
+    for (const a of gearSummary.unassignedAccessories) {
+      if (selectedAccIds.includes(a.id)) {
+        accessories.push({
+          weaponId: null,
+          accessoryId: a.id,
+          name: a.name,
+          category: a.category,
+          mounted: false,
+          packed: prevAccPacked.get(a.id) ?? false,
+        })
+      }
+    }
+
+    const ammoIds = new Set(rows.filter(r => r.quantity > 0).map(r => r.ammoTypeId))
+    const weaponIdSet = new Set(selectedWeapons)
+
+    return {
+      magazines,
+      accessories,
+      essentials: selectedEssentials.map(e => ({ ...e })),
+      packedWeaponIds: (initial?.rangeGear?.packedWeaponIds ?? []).filter(id => weaponIdSet.has(id)),
+      packedAmmoIds: (initial?.rangeGear?.packedAmmoIds ?? []).filter(id => ammoIds.has(id)),
+    }
   }
   // ── Ammo "cart" helpers ──────────────────────────────────────────────
   const toggleAmmo = (id: number) => {
@@ -1176,7 +1395,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
   }
   const packPayload = () => {
     const ammo = rows.filter(r => r.quantity > 0)
-    return { note: note || null, ammo, weapons: selectedWeapons }
+    return { note: note || null, ammo, weapons: selectedWeapons, rangeGear: buildRangeGearPlan() }
   }
   const doStage = async () => {
     const err = validatePack()
@@ -1346,6 +1565,218 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
                     </div>
                   )}
                 </div>
+                </Reveal>
+
+                <Reveal delay={240}>
+                  <p className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">4 · Gear, Mags &amp; Essentials</p>
+                  <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-3">Pick magazines, rotation gear/holsters, and range essentials to bring.</p>
+
+                  {selectedWeapons.length > 0 && (
+                    <div className="flex flex-col gap-3 mb-4">
+                      {weapons.filter(w => selectedWeapons.includes(w.id)).map(w => {
+                        const wMags = gearSummary.magazinesByWeaponId[w.id] ?? []
+                        const wAccs = gearSummary.accessoriesByWeaponId[w.id] ?? []
+                        const mountedAccs = wAccs.filter(a => a.mounted !== false)
+                        const unmountedAccs = wAccs.filter(a => a.mounted === false)
+                        const dueEvals = evalWeaponSchedules(w, firingTotals[w.id] ?? 0, maintSummary[w.id]).filter(e => e.isDue)
+
+                        return (
+                          <div key={w.id} className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 space-y-3">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 truncate">{w.name}</p>
+                                <span className="text-xs px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400">{w.caliber}</span>
+                              </div>
+                              {dueEvals.length > 0 && (
+                                <span className="text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                                  Maintenance due ({dueEvals.length})
+                                </span>
+                              )}
+                            </div>
+
+                            {/* Magazines */}
+                            <div>
+                              <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-1.5">Magazines</p>
+                              {wMags.length === 0 ? (
+                                <p className="text-xs text-neutral-400 dark:text-neutral-500">No magazines tracked for this weapon yet.</p>
+                              ) : (
+                                <div className="space-y-1.5">
+                                  {wMags.map(m => {
+                                    const qty = magQtyById[m.id] ?? m.quantity
+                                    const label = formatMagazineLabel(m)
+                                    return (
+                                      <div key={m.id} className="flex items-center justify-between gap-3 rounded-lg bg-neutral-50 dark:bg-neutral-800/60 px-3 py-2">
+                                        <div className="min-w-0">
+                                          <p className="text-sm text-neutral-800 dark:text-neutral-200 truncate">
+                                            <span className="tabular-nums font-semibold">{qty} of {m.quantity}</span>
+                                            <span className="text-neutral-400 dark:text-neutral-500"> · </span>
+                                            <span>{label}</span>
+                                          </p>
+                                          {m.notes && <p className="text-xs text-neutral-400 dark:text-neutral-500 truncate">{m.notes}</p>}
+                                        </div>
+                                        <div className="flex items-center gap-1.5 shrink-0">
+                                          <button
+                                            type="button"
+                                            onClick={() => stepMagQty(m, -1)}
+                                            disabled={qty <= 0}
+                                            className="w-7 h-7 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-900 text-sm font-medium hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-35 cursor-pointer"
+                                            aria-label={`Decrease ${label}`}
+                                          >
+                                            −
+                                          </button>
+                                          <span className="w-6 text-center text-sm tabular-nums font-semibold text-neutral-900 dark:text-neutral-100">{qty}</span>
+                                          <button
+                                            type="button"
+                                            onClick={() => stepMagQty(m, 1)}
+                                            disabled={qty >= m.quantity}
+                                            className="w-7 h-7 rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-900 text-sm font-medium hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-35 cursor-pointer"
+                                            aria-label={`Increase ${label}`}
+                                          >
+                                            +
+                                          </button>
+                                        </div>
+                                      </div>
+                                    )
+                                  })}
+                                </div>
+                              )}
+                            </div>
+
+                            {/* Mounted Gear (read-only confirmation pills) */}
+                            {mountedAccs.length > 0 && (
+                              <div>
+                                <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-1.5">Mounted gear</p>
+                                <div className="flex flex-wrap gap-1.5">
+                                  {mountedAccs.map(a => (
+                                    <span key={a.id} className="inline-flex items-center gap-1.5 text-xs px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">
+                                      <span>{a.name}</span>
+                                      {a.batteryType && <span className="text-[10px] text-neutral-400 dark:text-neutral-500">({a.batteryType})</span>}
+                                    </span>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+
+                            {/* Unmounted / Rotation Gear (toggleable checkboxes) */}
+                            {unmountedAccs.length > 0 && (
+                              <div>
+                                <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-1.5">Rotation gear &amp; holsters</p>
+                                <div className="flex flex-col gap-1.5">
+                                  {unmountedAccs.map(a => {
+                                    const checked = selectedAccIds.includes(a.id)
+                                    const meta = getAccessoryCategoryMeta(a.category)
+                                    return (
+                                      <label key={a.id} className="flex items-center gap-2.5 rounded-lg border border-neutral-200 dark:border-neutral-700 px-3 py-2 cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800/60">
+                                        <input
+                                          type="checkbox"
+                                          checked={checked}
+                                          onChange={() => toggleAccId(a.id)}
+                                          className="w-4 h-4 rounded accent-black dark:accent-white cursor-pointer"
+                                        />
+                                        <span className="text-sm text-neutral-800 dark:text-neutral-200 flex-1 truncate">{a.name}</span>
+                                        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${meta.chipClass}`}>{meta.badge}</span>
+                                      </label>
+                                    )
+                                  })}
+                                </div>
+                              </div>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
+
+                  {/* Unassigned / Safe Gear (optional) */}
+                  {gearSummary.unassignedAccessories.length > 0 && (
+                    <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 mb-4">
+                      <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">Safe / Shared Gear</p>
+                      <div className="flex flex-col gap-1.5">
+                        {gearSummary.unassignedAccessories.map(a => {
+                          const checked = selectedAccIds.includes(a.id)
+                          const meta = getAccessoryCategoryMeta(a.category)
+                          return (
+                            <label key={a.id} className="flex items-center gap-2.5 rounded-lg border border-neutral-200 dark:border-neutral-700 px-3 py-2 cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800/60">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={() => toggleAccId(a.id)}
+                                className="w-4 h-4 rounded accent-black dark:accent-white cursor-pointer"
+                              />
+                              <span className="text-sm text-neutral-800 dark:text-neutral-200 flex-1 truncate">{a.name}</span>
+                              <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${meta.chipClass}`}>{meta.badge}</span>
+                            </label>
+                          )
+                        })}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* Range Essentials */}
+                  <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4">
+                    <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">Range Essentials</p>
+                    <div className="flex flex-wrap gap-2 mb-3">
+                      {DEFAULT_RANGE_ESSENTIALS.map(preset => {
+                        const active = selectedEssentials.some(e => e.id === preset.id)
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => toggleEssentialPreset(preset)}
+                            className={`text-xs px-3 py-1.5 rounded-full border transition-colors cursor-pointer ${
+                              active
+                                ? 'bg-black text-white border-black dark:bg-white dark:text-black dark:border-white font-medium'
+                                : 'bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-300 border-neutral-300 dark:border-neutral-600 hover:border-neutral-500'
+                            }`}
+                          >
+                            {active ? '✓ ' : '+ '}{preset.label}
+                          </button>
+                        )
+                      })}
+                      {selectedEssentials
+                        .filter(e => !DEFAULT_RANGE_ESSENTIALS.some(p => p.id === e.id))
+                        .map(custom => (
+                          <span
+                            key={custom.id}
+                            className="inline-flex items-center gap-1.5 text-xs px-3 py-1.5 rounded-full bg-black text-white dark:bg-white dark:text-black font-medium"
+                          >
+                            <span>✓ {custom.label}</span>
+                            <button
+                              type="button"
+                              onClick={() => removeEssential(custom.id)}
+                              className="opacity-70 hover:opacity-100 cursor-pointer leading-none"
+                              aria-label={`Remove ${custom.label}`}
+                            >
+                              ×
+                            </button>
+                          </span>
+                        ))}
+                    </div>
+                    <div className="flex gap-2">
+                      <input
+                        type="text"
+                        placeholder="Add custom item (e.g. Shot timer, IFAK)…"
+                        value={customEssentialText}
+                        onChange={e => setCustomEssentialText(e.target.value)}
+                        onKeyDown={e => {
+                          if (e.key === 'Enter') {
+                            e.preventDefault()
+                            addCustomEssential()
+                          }
+                        }}
+                        className="flex-1 px-3 py-2 text-sm border border-neutral-300 dark:border-neutral-600 rounded-lg bg-white dark:bg-neutral-900"
+                      />
+                      <button
+                        type="button"
+                        onClick={addCustomEssential}
+                        disabled={!customEssentialText.trim()}
+                        className="px-3 py-2 text-xs font-medium rounded-lg border border-neutral-300 dark:border-neutral-600 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-40 cursor-pointer"
+                      >
+                        + Add
+                      </button>
+                    </div>
+                  </div>
+                </Reveal>
 
                 {error && <p className="text-red-500 text-sm">{error}</p>}
 
@@ -1364,7 +1795,6 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
                     Review pack →
                   </button>
                 </div>
-                </Reveal>
               </div>
             )}
             {step === 2 && (
@@ -1414,6 +1844,53 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
                     </div>
                   )}
                 </div>
+                {(() => {
+                  const plan = buildRangeGearPlan()
+                  const rotationGear = plan.accessories.filter(a => !a.mounted)
+                  const hasGear = plan.magazines.length > 0 || rotationGear.length > 0 || plan.essentials.length > 0
+                  if (!hasGear) return null
+                  return (
+                    <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 space-y-2.5">
+                      <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Gear, Mags &amp; Essentials</p>
+                      {plan.magazines.length > 0 && (
+                        <div className="space-y-1">
+                          <p className="text-[11px] font-medium text-neutral-400 dark:text-neutral-500 uppercase">Magazines</p>
+                          {plan.magazines.map(m => {
+                            const w = weapons.find(x => x.id === m.weaponId)
+                            return (
+                              <div key={m.magazineId} className="flex justify-between text-sm">
+                                <span className="text-neutral-700 dark:text-neutral-300 truncate">
+                                  {m.label}{w ? <span className="text-neutral-400 dark:text-neutral-500"> · {w.name}</span> : null}
+                                </span>
+                                <span className="tabular-nums font-semibold text-neutral-900 dark:text-neutral-100 ml-2 shrink-0">×{m.quantity}</span>
+                              </div>
+                            )
+                          })}
+                        </div>
+                      )}
+                      {rotationGear.length > 0 && (
+                        <div>
+                          <p className="text-[11px] font-medium text-neutral-400 dark:text-neutral-500 uppercase mb-1">Rotation Gear</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {rotationGear.map(a => (
+                              <span key={a.accessoryId} className="text-xs px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">{a.name}</span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                      {plan.essentials.length > 0 && (
+                        <div>
+                          <p className="text-[11px] font-medium text-neutral-400 dark:text-neutral-500 uppercase mb-1">Essentials</p>
+                          <div className="flex flex-wrap gap-1.5">
+                            {plan.essentials.map(e => (
+                              <span key={e.id} className="text-xs px-2.5 py-1 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">{e.label}</span>
+                            ))}
+                          </div>
+                        </div>
+                      )}
+                    </div>
+                  )
+                })()}
                 {error && <p className="text-red-500 text-sm">{error}</p>}
                 <div className="flex items-center gap-2">
                   <button type="button" onClick={() => setStep(1)}
@@ -1819,14 +2296,25 @@ function DayCompleteSheet({ note, startedAt, endedAt, strings, weapons, ammoType
   )
 }
 
-function ConfirmEndModal({ bag, strings, weapons, ammoTypes, onConfirm, onCancel }: {
+function ConfirmEndModal({ bag, strings, weapons, ammoTypes, rangeGear, onConfirm, onCancel }: {
   bag: BagItem[]
   strings: RangeDayString[]
   weapons: Weapon[]
   ammoTypes: AmmoType[]
+  rangeGear?: RangeDayGearPlan | null
   onConfirm: () => void
   onCancel: () => void
 }) {
+  const [checkedKeys, setCheckedKeys] = useState<Set<string>>(() => new Set())
+  const toggleCheck = (key: string) => {
+    setCheckedKeys(prev => {
+      const next = new Set(prev)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return next
+    })
+  }
+
   const leftover = bag.reduce((s, b) => s + b.inBag, 0)
   const totalAcquired = bag.reduce((s, b) => s + b.acquired, 0)
 
@@ -1839,16 +2327,66 @@ function ConfirmEndModal({ bag, strings, weapons, ammoTypes, onConfirm, onCancel
     m.set(s.ammoTypeId, (m.get(s.ammoTypeId) ?? 0) + s.rounds)
   }
 
+  // Group magazines by weapon for "Nothing Left Behind" pack-up summary
+  const magsByWeapon = new Map<number, { total: number; items: RangeDayGearPlan['magazines'] }>()
+  for (const m of (rangeGear?.magazines ?? []).filter(x => x.quantity > 0)) {
+    const cur = magsByWeapon.get(m.weaponId) ?? { total: 0, items: [] }
+    cur.total += m.quantity
+    cur.items.push(m)
+    magsByWeapon.set(m.weaponId, cur)
+  }
+  const mountedByWeapon = new Map<number, string[]>()
+  for (const a of (rangeGear?.accessories ?? []).filter(x => x.mounted && x.weaponId != null)) {
+    const list = mountedByWeapon.get(a.weaponId!) ?? []
+    list.push(a.name)
+    mountedByWeapon.set(a.weaponId!, list)
+  }
+  const rotationGear = (rangeGear?.accessories ?? []).filter(a => !a.mounted)
+  const essentials = rangeGear?.essentials ?? []
+
+  const packUpItems: { key: string; label: string; sub?: string }[] = []
+  for (const w of weapons) {
+    const mountedNames = mountedByWeapon.get(w.id)
+    packUpItems.push({
+      key: `weapon:${w.id}`,
+      label: w.name,
+      sub: mountedNames?.length ? `Mounted: ${mountedNames.join(' · ')}` : w.caliber,
+    })
+  }
+  for (const [wid, group] of magsByWeapon.entries()) {
+    const w = weapons.find(x => x.id === wid)
+    const breakdown = group.items.map(m => `${m.quantity}× ${m.label}`).join(', ')
+    packUpItems.push({
+      key: `mags:${wid}`,
+      label: `${group.total} mag${group.total === 1 ? '' : 's'} for ${w?.name ?? `Weapon #${wid}`}`,
+      sub: breakdown,
+    })
+  }
+  for (const a of rotationGear) {
+    const w = a.weaponId != null ? weapons.find(x => x.id === a.weaponId) : null
+    packUpItems.push({
+      key: `acc:${a.accessoryId}`,
+      label: a.name,
+      sub: w ? `${getAccessoryCategoryMeta(a.category).label} · ${w.name}` : getAccessoryCategoryMeta(a.category).label,
+    })
+  }
+  for (const e of essentials) {
+    packUpItems.push({
+      key: `ess:${e.id}`,
+      label: e.label,
+    })
+  }
+
   return (
     <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl max-w-md w-full p-6">
+      <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto p-6">
         <h3 className="text-lg font-semibold mb-1">End Range Day</h3>
         <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-3">
           Any ammo left in the bag (<span className="font-semibold">{leftover}</span> rounds) will be returned to storage.
           Rounds already fired are recorded as expended.
         </p>
 
-        <div className="border rounded-lg divide-y max-h-64 overflow-y-auto">
+        <div className="border border-neutral-200 dark:border-neutral-700 rounded-lg divide-y divide-neutral-200 dark:divide-neutral-700 max-h-56 overflow-y-auto">
           <div className="px-3 py-2 flex justify-between text-sm">
             <span className="font-medium text-neutral-700 dark:text-neutral-300">Fired this session</span>
             <span className="font-semibold">{totalFired}</span>
@@ -1906,9 +2444,48 @@ function ConfirmEndModal({ bag, strings, weapons, ammoTypes, onConfirm, onCancel
           })}
         </div>
 
+        {packUpItems.length > 0 && (
+          <div className="mt-4 rounded-xl border border-amber-200 dark:border-amber-900/60 bg-amber-50/50 dark:bg-amber-950/20 p-3.5">
+            <div className="flex items-center justify-between gap-2 mb-2">
+              <p className="text-xs font-semibold text-amber-900 dark:text-amber-300 uppercase tracking-wide">
+                Pack-Up Check (Nothing Left Behind)
+              </p>
+              <span className="text-xs tabular-nums text-amber-800 dark:text-amber-300/80 font-medium">
+                {checkedKeys.size}/{packUpItems.length}
+              </span>
+            </div>
+            <div className="space-y-1.5 max-h-48 overflow-y-auto">
+              {packUpItems.map(item => {
+                const checked = checkedKeys.has(item.key)
+                return (
+                  <label
+                    key={item.key}
+                    className="flex items-start gap-2.5 rounded-lg bg-white/80 dark:bg-neutral-900/70 px-2.5 py-2 cursor-pointer hover:bg-white dark:hover:bg-neutral-900"
+                  >
+                    <input
+                      type="checkbox"
+                      checked={checked}
+                      onChange={() => toggleCheck(item.key)}
+                      className="mt-0.5 w-4 h-4 rounded accent-black dark:accent-white cursor-pointer shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <p className={`text-sm ${checked ? 'line-through text-neutral-400 dark:text-neutral-500' : 'text-neutral-900 dark:text-neutral-100 font-medium'}`}>
+                        {item.label}
+                      </p>
+                      {item.sub && (
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">{item.sub}</p>
+                      )}
+                    </div>
+                  </label>
+                )
+              })}
+            </div>
+          </div>
+        )}
+
         <div className="flex gap-3 mt-4">
           <button type="button" onClick={onCancel}
-            className="flex-1 px-4 py-2 border rounded-lg text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer">Keep shooting</button>
+            className="flex-1 px-4 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer">Keep shooting</button>
           <button type="button" onClick={onConfirm}
             className="flex-1 px-4 py-2 bg-red-600 text-white rounded-lg text-sm hover:bg-red-700 cursor-pointer">End Range Day</button>
         </div>
@@ -2738,6 +3315,7 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
     <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950">
       {showEndModal && (
         <ConfirmEndModal bag={bag} strings={strings} weapons={weapons} ammoTypes={ammoTypes}
+          rangeGear={session.rangeGear ?? null}
           onConfirm={handleEnd} onCancel={() => setShowEndModal(false)} />
       )}
 
@@ -6939,11 +7517,328 @@ function RangeDayDetailDrawer({ sessionId, onClose }: { sessionId: number; onClo
   )
 }
 
+function PackingChecklistModal({
+  sessionId,
+  title,
+  weapons,
+  bag,
+  ammoTypes,
+  rangeGear,
+  onUpdated,
+  onClose,
+}: {
+  sessionId: number
+  title: string
+  weapons: Weapon[]
+  bag: BagItem[]
+  ammoTypes: AmmoType[]
+  rangeGear: RangeDayGearPlan | null
+  onUpdated: (next: RangeDayGearPlan) => void
+  onClose: () => void
+}) {
+  const [gear, setGear] = useState<RangeDayGearPlan>(() => ({
+    magazines: rangeGear?.magazines ?? [],
+    accessories: rangeGear?.accessories ?? [],
+    essentials: rangeGear?.essentials ?? [],
+    packedWeaponIds: rangeGear?.packedWeaponIds ?? [],
+    packedAmmoIds: rangeGear?.packedAmmoIds ?? [],
+  }))
+  const [saveError, setSaveError] = useState('')
+
+  const persistGear = async (next: RangeDayGearPlan) => {
+    const prev = gear
+    setGear(next)
+    setSaveError('')
+    onUpdated(next)
+    try {
+      const res = await apiFetch(`/ammo/range-days/${sessionId}/gear`, {
+        method: 'PATCH',
+        body: JSON.stringify({ rangeGear: next }),
+      })
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({}))
+        setGear(prev)
+        onUpdated(prev)
+        setSaveError(d.error || 'Could not save checklist update')
+      }
+    } catch {
+      setGear(prev)
+      onUpdated(prev)
+      setSaveError('Network error saving checklist')
+    }
+  }
+
+  const toggleWeaponPacked = (weaponId: number) => {
+    const cur = gear.packedWeaponIds ?? []
+    const nextIds = cur.includes(weaponId) ? cur.filter(id => id !== weaponId) : [...cur, weaponId]
+    void persistGear({ ...gear, packedWeaponIds: nextIds })
+  }
+
+  const toggleAmmoPacked = (ammoTypeId: number) => {
+    const cur = gear.packedAmmoIds ?? []
+    const nextIds = cur.includes(ammoTypeId) ? cur.filter(id => id !== ammoTypeId) : [...cur, ammoTypeId]
+    void persistGear({ ...gear, packedAmmoIds: nextIds })
+  }
+
+  const toggleMagPacked = (magazineId: number) => {
+    const nextMags = gear.magazines.map(m => m.magazineId === magazineId ? { ...m, packed: !m.packed } : m)
+    void persistGear({ ...gear, magazines: nextMags })
+  }
+
+  const toggleAccPacked = (accessoryId: number) => {
+    const nextAccs = gear.accessories.map(a => a.accessoryId === accessoryId ? { ...a, packed: !a.packed } : a)
+    void persistGear({ ...gear, accessories: nextAccs })
+  }
+
+  const toggleEssentialPacked = (id: string) => {
+    const nextEss = gear.essentials.map(e => e.id === id ? { ...e, packed: !e.packed } : e)
+    void persistGear({ ...gear, essentials: nextEss })
+  }
+
+  const typeById = new Map(ammoTypes.map(t => [t.id, t]))
+  const weaponById = new Map(weapons.map(w => [w.id, w]))
+  const packedWeaponSet = new Set(gear.packedWeaponIds ?? [])
+  const packedAmmoSet = new Set(gear.packedAmmoIds ?? [])
+  const magsToPack = gear.magazines.filter(m => m.quantity > 0)
+  const rotationGear = gear.accessories.filter(a => !a.mounted)
+  const mountedByWeapon = new Map<number, string[]>()
+  for (const a of gear.accessories.filter(x => x.mounted && x.weaponId != null)) {
+    const list = mountedByWeapon.get(a.weaponId!) ?? []
+    list.push(a.name)
+    mountedByWeapon.set(a.weaponId!, list)
+  }
+
+  const { packed, total } = computePackingProgress({ weapons, bag, rangeGear: gear })
+  const pct = total > 0 ? Math.round((packed / total) * 100) : 0
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+      <div
+        className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto"
+        onClick={e => e.stopPropagation()}
+      >
+        <div className="p-5 space-y-4">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 truncate">Packing Checklist</h3>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate mt-0.5">{title}</p>
+            </div>
+            <button
+              type="button"
+              onClick={onClose}
+              className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 text-xl leading-none cursor-pointer"
+              aria-label="Close"
+            >
+              ×
+            </button>
+          </div>
+
+          {/* Progress Bar */}
+          <div>
+            <div className="flex items-center justify-between text-xs mb-1.5">
+              <span className="font-medium text-neutral-600 dark:text-neutral-300">
+                {packed} of {total} packed
+              </span>
+              <span className={`tabular-nums font-semibold ${total > 0 && packed === total ? 'text-emerald-600 dark:text-emerald-400' : 'text-neutral-500 dark:text-neutral-400'}`}>
+                {pct}%
+              </span>
+            </div>
+            <div className="h-2 w-full rounded-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden">
+              <div
+                className={`h-full rounded-full transition-all duration-200 ${total > 0 && packed === total ? 'bg-emerald-500' : 'bg-blue-600'}`}
+                style={{ width: `${pct}%` }}
+              />
+            </div>
+          </div>
+
+          {saveError && <p className="text-xs text-red-500">{saveError}</p>}
+
+          {total === 0 ? (
+            <p className="text-sm text-neutral-400 dark:text-neutral-500 py-4 text-center">
+              Nothing in this pack yet — edit the pack list to add weapons, ammo, or gear.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {/* Weapons */}
+              {weapons.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">Weapons</p>
+                  <div className="space-y-1.5">
+                    {weapons.map(w => {
+                      const checked = packedWeaponSet.has(w.id)
+                      const mounted = mountedByWeapon.get(w.id) ?? []
+                      return (
+                        <label
+                          key={w.id}
+                          className="flex items-start gap-3 rounded-lg border border-neutral-200 dark:border-neutral-700 px-3 py-2.5 cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800/60"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleWeaponPacked(w.id)}
+                            className="mt-0.5 w-4 h-4 rounded accent-black dark:accent-white cursor-pointer shrink-0"
+                          />
+                          <div className="min-w-0 flex-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className={`text-sm font-medium ${checked ? 'line-through text-neutral-400 dark:text-neutral-500' : 'text-neutral-900 dark:text-neutral-100'}`}>
+                                {w.name}
+                              </span>
+                              <span className="text-xs text-neutral-400 dark:text-neutral-500 shrink-0">{w.caliber}</span>
+                            </div>
+                            {mounted.length > 0 && (
+                              <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
+                                Mounted: {mounted.join(' · ')}
+                              </p>
+                            )}
+                          </div>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Magazines */}
+              {magsToPack.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">Magazines</p>
+                  <div className="space-y-1.5">
+                    {magsToPack.map(m => {
+                      const w = weaponById.get(m.weaponId)
+                      return (
+                        <label
+                          key={m.magazineId}
+                          className="flex items-center gap-3 rounded-lg border border-neutral-200 dark:border-neutral-700 px-3 py-2.5 cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800/60"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={m.packed}
+                            onChange={() => toggleMagPacked(m.magazineId)}
+                            className="w-4 h-4 rounded accent-black dark:accent-white cursor-pointer shrink-0"
+                          />
+                          <span className={`text-sm flex-1 truncate ${m.packed ? 'line-through text-neutral-400 dark:text-neutral-500' : 'text-neutral-900 dark:text-neutral-100'}`}>
+                            <span className="font-semibold tabular-nums">{m.quantity}×</span> {m.label}
+                            {w && <span className="text-neutral-400 dark:text-neutral-500"> · {w.name}</span>}
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Gear & Holsters */}
+              {rotationGear.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">Gear &amp; Holsters</p>
+                  <div className="space-y-1.5">
+                    {rotationGear.map(a => {
+                      const w = a.weaponId != null ? weaponById.get(a.weaponId) : null
+                      const meta = getAccessoryCategoryMeta(a.category)
+                      return (
+                        <label
+                          key={a.accessoryId}
+                          className="flex items-center gap-3 rounded-lg border border-neutral-200 dark:border-neutral-700 px-3 py-2.5 cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800/60"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={a.packed}
+                            onChange={() => toggleAccPacked(a.accessoryId)}
+                            className="w-4 h-4 rounded accent-black dark:accent-white cursor-pointer shrink-0"
+                          />
+                          <span className={`text-sm flex-1 truncate ${a.packed ? 'line-through text-neutral-400 dark:text-neutral-500' : 'text-neutral-900 dark:text-neutral-100'}`}>
+                            {a.name}
+                            {w && <span className="text-neutral-400 dark:text-neutral-500"> · {w.name}</span>}
+                          </span>
+                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${meta.chipClass}`}>{meta.badge}</span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Ammo */}
+              {bag.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">Ammo</p>
+                  <div className="space-y-1.5">
+                    {bag.map(b => {
+                      const checked = packedAmmoSet.has(b.ammoTypeId)
+                      const t = typeById.get(b.ammoTypeId)
+                      const qty = b.inBag ?? b.taken ?? 0
+                      return (
+                        <label
+                          key={b.ammoTypeId}
+                          className="flex items-center gap-3 rounded-lg border border-neutral-200 dark:border-neutral-700 px-3 py-2.5 cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800/60"
+                        >
+                          <input
+                            type="checkbox"
+                            checked={checked}
+                            onChange={() => toggleAmmoPacked(b.ammoTypeId)}
+                            className="w-4 h-4 rounded accent-black dark:accent-white cursor-pointer shrink-0"
+                          />
+                          <span className={`text-sm flex-1 truncate ${checked ? 'line-through text-neutral-400 dark:text-neutral-500' : 'text-neutral-900 dark:text-neutral-100'}`}>
+                            {t?.name ?? `Type #${b.ammoTypeId}`}
+                          </span>
+                          <span className="text-xs tabular-nums font-semibold text-neutral-600 dark:text-neutral-300 shrink-0">
+                            {qty.toLocaleString()} rds
+                          </span>
+                        </label>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Range Essentials */}
+              {gear.essentials.length > 0 && (
+                <div>
+                  <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">Range Essentials</p>
+                  <div className="space-y-1.5">
+                    {gear.essentials.map(e => (
+                      <label
+                        key={e.id}
+                        className="flex items-center gap-3 rounded-lg border border-neutral-200 dark:border-neutral-700 px-3 py-2.5 cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800/60"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={e.packed}
+                          onChange={() => toggleEssentialPacked(e.id)}
+                          className="w-4 h-4 rounded accent-black dark:accent-white cursor-pointer shrink-0"
+                        />
+                        <span className={`text-sm flex-1 truncate ${e.packed ? 'line-through text-neutral-400 dark:text-neutral-500' : 'text-neutral-900 dark:text-neutral-100'}`}>
+                          {e.label}
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
+          <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 flex justify-end">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 bg-black text-white rounded-lg text-sm font-medium hover:opacity-80 cursor-pointer"
+            >
+              Done
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onChanged }: { onPack: () => void; onEdit: (init: StageInitial) => void; onRecap: (id: number) => void; hasActive: boolean; refreshKey?: number; onChanged?: () => void }) {
   const confirmDialog = useConfirm()
   const [sessions, setSessions] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [viewingId, setViewingId] = useState<number | null>(null)
+  const [checklistSessionId, setChecklistSessionId] = useState<number | null>(null)
   const [actionError, setActionError] = useState('')
   const [ammoTypes, setAmmoTypes] = useState<AmmoType[]>([])
   const [stageDetail, setStageDetail] = useState<Record<number, any>>({})
@@ -7006,11 +7901,24 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
               const d = stageDetail[s.id]
               const guns = (d?.weapons ?? []).map((w: any) => w.name ?? `Gun #${w.id}`)
               const ammo = (d?.bag ?? []).map((b: any) => ({ name: typeById.get(b.ammoTypeId)?.name ?? `Type #${b.ammoTypeId}`, qty: b.inBag ?? b.taken ?? b.quantity ?? 0 }))
+              const progress = d ? computePackingProgress({ weapons: d.weapons ?? [], bag: d.bag ?? [], rangeGear: d.rangeGear ?? s.rangeGear ?? null }) : null
+              const allPacked = progress != null && progress.total > 0 && progress.packed === progress.total
               return (
               <div key={s.id} className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-sm">
                 <div className="flex items-start justify-between gap-3">
                   <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 truncate">{s.note || 'Untitled pack'}</p>
-                  <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 shrink-0">Staged</span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {progress != null && progress.total > 0 && (
+                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium tabular-nums ${
+                        allPacked
+                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+                          : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
+                      }`}>
+                        {progress.packed}/{progress.total} packed{allPacked ? ' ✓' : ''}
+                      </span>
+                    )}
+                    <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">Staged</span>
+                  </div>
                 </div>
                 {d == null ? (
                   <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-2">Loading pack…</p>
@@ -7041,6 +7949,14 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
                 <div className="flex flex-wrap gap-2 mt-3">
                   <button onClick={() => onRecap(s.id)} disabled={hasActive} title={hasActive ? 'End the current range day first' : undefined}
                     className="text-xs px-3 py-1.5 bg-black text-white rounded-lg cursor-pointer hover:opacity-80 disabled:opacity-40 disabled:cursor-not-allowed">Start range day</button>
+                  <button
+                    type="button"
+                    onClick={() => setChecklistSessionId(s.id)}
+                    disabled={d == null}
+                    className="text-xs px-3 py-1.5 border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300 bg-blue-50/60 dark:bg-blue-950/30 rounded-lg cursor-pointer hover:bg-blue-100/70 dark:hover:bg-blue-950/60 font-medium disabled:opacity-40"
+                  >
+                    Packing Checklist →
+                  </button>
                   <button onClick={() => editStaged(s.id)} className="text-xs px-3 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-lg cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">Edit</button>
                   <button onClick={() => deleteStaged(s.id)} className="text-xs px-3 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-lg cursor-pointer text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30">Delete</button>
                 </div>
@@ -7049,6 +7965,24 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
             })}
           </div>
         </div>
+      )}
+      {checklistSessionId != null && stageDetail[checklistSessionId] && (
+        <PackingChecklistModal
+          sessionId={checklistSessionId}
+          title={stageDetail[checklistSessionId].note || 'Untitled pack'}
+          weapons={stageDetail[checklistSessionId].weapons ?? []}
+          bag={stageDetail[checklistSessionId].bag ?? []}
+          ammoTypes={ammoTypes}
+          rangeGear={stageDetail[checklistSessionId].rangeGear ?? null}
+          onUpdated={(nextGear) => {
+            setStageDetail(prev => ({
+              ...prev,
+              [checklistSessionId]: { ...prev[checklistSessionId], rangeGear: nextGear },
+            }))
+            setSessions(prev => prev.map(x => x.id === checklistSessionId ? { ...x, rangeGear: nextGear } : x))
+          }}
+          onClose={() => setChecklistSessionId(null)}
+        />
       )}
       {actionError && <p className="text-red-500 text-sm mb-3">{actionError}</p>}
 
