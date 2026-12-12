@@ -1,0 +1,143 @@
+{
+  "version": "1",
+  "exportedAt": "2024-06-01T12:00:00.000Z",
+  "weapons": [
+    {
+      "id": 1,
+      "userId": 1,
+      "name": "Glock 19",
+      "caliber": "9mm",
+      "type": "handgun",
+      "serialNumber": "ABC123",
+      "notes": "Carry gun",
+      "cleaningIntervalRounds": 500,
+      "cleaningIntervalDays": 90,
+      "initialRounds": 0,
+      "createdAt": "2024-01-01T00:00:00.000Z",
+      "updatedAt": "2024-01-01T00:00:00.000Z"
+    },
+    {
+      "id": 2,
+      "userId": 1,
+      "name": "Remington 870",
+      "caliber": "12ga",
+      "type": "shotgun",
+      "serialNumber": null,
+      "notes": null,
+      "cleaningIntervalRounds": null,
+      "cleaningIntervalDays": 180,
+      "initialRounds": 25,
+      "createdAt": "2024-01-02T00:00:00.000Z",
+      "updatedAt": "2024-01-02T00:00:00.000Z"
+    }
+  ],
+  "weaponCleanings": [
+    {
+      "id": 11,
+      "weaponId": 1,
+      "userId": 1,
+      "cleanedAt": "2024-03-01T10:00:00.000Z",
+      "roundCountAtCleaning": 500,
+      "note": "Routine cleaning",
+      "createdAt": "2024-03-01T10:00:00.000Z"
+    },
+    {
+      "id": 12,
+      "weaponId": 2,
+      "userId": 1,
+      "cleanedAt": "2024-04-15T09:30:00.000Z",
+      "roundCountAtCleaning": 25,
+      "note": "Post-skeet",
+      "createdAt": "2024-04-15T09:30:00.000Z"
+    }
+  ],
+  "ammoTypes": [
+    {
+      "id": 21,
+      "userId": 1,
+      "name": "Blazer Brass",
+      "caliber": "9mm",
+      "grain": 124,
+      "brand": "CCI",
+      "description": "Practice ammo",
+      "createdAt": "2024-01-05T00:00:00.000Z",
+      "updatedAt": "2024-01-05T00:00:00.000Z"
+    },
+    {
+      "id": 22,
+      "userId": 1,
+      "name": "Federal Birdshot",
+      "caliber": "12ga",
+      "grain": null,
+      "brand": "Federal",
+      "description": null,
+      "createdAt": "2024-01-06T00:00:00.000Z",
+      "updatedAt": "2024-01-06T00:00:00.000Z"
+    }
+  ],
+  "ammoTransactions": [
+    {
+      "id": 31,
+      "userId": 1,
+      "type": "acquisition",
+      "note": "Box purchase",
+      "rangeDaySessionId": null,
+      "occurredAt": "2024-02-01T08:00:00.000Z",
+      "price": 120,
+      "vendor": "Local Gun Store",
+      "createdAt": "2024-02-01T08:00:00.000Z"
+    }
+  ],
+  "ammoLedgerEntries": [
+    {
+      "id": 41,
+      "transactionId": 31,
+      "ammoTypeId": 21,
+      "weaponId": null,
+      "quantity": 200,
+      "location": "storage",
+      "isBalancing": false,
+      "createdAt": "2024-02-01T08:00:00.000Z"
+    },
+    {
+      "id": 42,
+      "transactionId": 31,
+      "ammoTypeId": 22,
+      "weaponId": null,
+      "quantity": 100,
+      "location": "storage",
+      "isBalancing": false,
+      "createdAt": "2024-02-01T08:00:00.000Z"
+    }
+  ],
+  "rangeDaySessions": [
+    {
+      "id": 51,
+      "userId": 1,
+      "note": "Weekend range trip",
+      "status": "ended",
+      "startedAt": "2024-03-02T09:00:00.000Z",
+      "endedAt": "2024-03-02T11:00:00.000Z",
+      "stagedBag": null
+    }
+  ],
+  "rangeDayWeapons": [
+    {
+      "id": 61,
+      "sessionId": 51,
+      "weaponId": 1
+    }
+  ],
+  "rangeDayStrings": [
+    {
+      "id": 71,
+      "sessionId": 51,
+      "transactionId": 31,
+      "weaponId": 1,
+      "ammoTypeId": 21,
+      "rounds": 100,
+      "occurredAt": "2024-03-02T10:00:00.000Z",
+      "note": "Practice strings"
+    }
+  ]
+}

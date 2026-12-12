@@ -1,0 +1,203 @@
+{
+  "version": "1",
+  "exportedAt": "2025-03-01T12:00:00.000Z",
+  "weapons": [
+    {
+      "id": 1,
+      "userId": 1,
+      "name": "Staccato P",
+      "caliber": "9mm",
+      "type": "handgun",
+      "serialNumber": "STAC123",
+      "notes": "Competition gun",
+      "cleaningIntervalRounds": 500,
+      "cleaningIntervalDays": 60,
+      "initialRounds": 0,
+      "createdAt": "2025-01-01T00:00:00.000Z",
+      "updatedAt": "2025-01-01T00:00:00.000Z"
+    },
+    {
+      "id": 2,
+      "userId": 1,
+      "name": "AR-15",
+      "caliber": "5.56",
+      "type": "rifle",
+      "serialNumber": "AR456",
+      "notes": null,
+      "cleaningIntervalRounds": 1000,
+      "cleaningIntervalDays": null,
+      "initialRounds": 0,
+      "createdAt": "2025-01-02T00:00:00.000Z",
+      "updatedAt": "2025-01-02T00:00:00.000Z"
+    }
+  ],
+  "weaponCleanings": [],
+  "weaponMaintenanceSchedules": [
+    {
+      "id": 101,
+      "weaponId": 1,
+      "userId": 1,
+      "name": "Field Clean",
+      "afterFiring": true,
+      "intervalRounds": null,
+      "intervalDays": null,
+      "instructions": "Wipe down",
+      "baselineRounds": null,
+      "baselineAt": null,
+      "supersedesScheduleIds": [],
+      "sortOrder": 0,
+      "createdAt": "2025-01-01T00:00:00.000Z",
+      "updatedAt": "2025-01-01T00:00:00.000Z"
+    }
+  ],
+  "weaponMaintenanceLogs": [
+    {
+      "id": 201,
+      "weaponId": 1,
+      "userId": 1,
+      "scheduleId": 101,
+      "title": "Field Clean",
+      "satisfiedScheduleIds": [101],
+      "performedAt": "2025-02-01T14:00:00.000Z",
+      "roundCountAtMaintenance": 250,
+      "note": "Quick clean",
+      "legacyCleaningId": null,
+      "createdAt": "2025-02-01T14:00:00.000Z"
+    }
+  ],
+  "weaponMagazines": [
+    {
+      "id": 10,
+      "weaponId": 1,
+      "userId": 1,
+      "quantity": 4,
+      "capacity": 17,
+      "brand": "OEM",
+      "notes": "Carry mags",
+      "createdAt": "2025-01-03T00:00:00.000Z",
+      "updatedAt": "2025-01-03T00:00:00.000Z"
+    }
+  ],
+  "weaponAccessories": [
+    {
+      "id": 20,
+      "userId": 1,
+      "weaponId": 1,
+      "mounted": false,
+      "category": "holster",
+      "name": "Safariland 6390RDS",
+      "brand": "Safariland",
+      "serialNumber": null,
+      "batteryType": null,
+      "notes": "Match holster",
+      "createdAt": "2025-01-04T00:00:00.000Z",
+      "updatedAt": "2025-01-04T00:00:00.000Z"
+    },
+    {
+      "id": 21,
+      "userId": 1,
+      "weaponId": null,
+      "mounted": false,
+      "category": "light",
+      "name": "SureFire X300U-B",
+      "brand": "SureFire",
+      "serialNumber": "SF999",
+      "batteryType": "CR123A",
+      "notes": "In safe",
+      "createdAt": "2025-01-05T00:00:00.000Z",
+      "updatedAt": "2025-01-05T00:00:00.000Z"
+    }
+  ],
+  "ammoTypes": [
+    {
+      "id": 7,
+      "userId": 1,
+      "name": "Blazer Brass 124gr",
+      "caliber": "9mm",
+      "grain": 124,
+      "brand": "CCI",
+      "description": "Match practice",
+      "createdAt": "2025-01-06T00:00:00.000Z",
+      "updatedAt": "2025-01-06T00:00:00.000Z"
+    }
+  ],
+  "ammoTransactions": [
+    {
+      "id": 41,
+      "userId": 1,
+      "type": "acquisition",
+      "note": "Pre-match stock-up",
+      "rangeDaySessionId": 31,
+      "occurredAt": "2025-02-10T08:00:00.000Z",
+      "price": 240,
+      "vendor": "Online",
+      "createdAt": "2025-02-10T08:00:00.000Z"
+    }
+  ],
+  "ammoLedgerEntries": [
+    {
+      "id": 42,
+      "transactionId": 41,
+      "ammoTypeId": 7,
+      "weaponId": null,
+      "quantity": 300,
+      "location": "storage",
+      "isBalancing": false,
+      "createdAt": "2025-02-10T08:00:00.000Z"
+    }
+  ],
+  "rangeDaySessions": [
+    {
+      "id": 30,
+      "userId": 1,
+      "note": "Match prep",
+      "status": "staged",
+      "startedAt": null,
+      "endedAt": null,
+      "stagedBag": [{ "ammoTypeId": 7, "quantity": 200 }],
+      "rangeGear": {
+        "magazines": [
+          { "weaponId": 1, "magazineId": 10, "label": "17rd OEM", "quantity": 3, "packed": true }
+        ],
+        "accessories": [
+          { "weaponId": 1, "accessoryId": 20, "name": "Safariland 6390RDS", "category": "holster", "mounted": false, "packed": true },
+          { "weaponId": null, "accessoryId": 21, "name": "SureFire X300U-B", "category": "light", "mounted": false, "packed": false }
+        ],
+        "essentials": [
+          { "id": "eyes", "label": "Eye protection", "packed": true },
+          { "id": "ears", "label": "Ear protection", "packed": false }
+        ],
+        "packedWeaponIds": [1],
+        "packedAmmoIds": [7]
+      }
+    },
+    {
+      "id": 31,
+      "userId": 1,
+      "note": "Legacy session without rangeGear",
+      "status": "ended",
+      "startedAt": "2025-02-11T09:00:00.000Z",
+      "endedAt": "2025-02-11T12:00:00.000Z",
+      "stagedBag": null
+    }
+  ],
+  "rangeDayWeapons": [
+    {
+      "id": 61,
+      "sessionId": 30,
+      "weaponId": 1
+    }
+  ],
+  "rangeDayStrings": [
+    {
+      "id": 71,
+      "sessionId": 31,
+      "transactionId": 41,
+      "weaponId": 1,
+      "ammoTypeId": 7,
+      "rounds": 50,
+      "occurredAt": "2025-02-11T10:00:00.000Z",
+      "note": "Bill drill"
+    }
+  ]
+}

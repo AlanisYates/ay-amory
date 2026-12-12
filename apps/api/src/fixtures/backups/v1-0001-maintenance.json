@@ -1,0 +1,76 @@
+{
+  "version": "1",
+  "exportedAt": "2024-09-01T12:00:00.000Z",
+  "weapons": [
+    {
+      "id": 1,
+      "userId": 1,
+      "name": "Sig P320",
+      "caliber": "9mm",
+      "type": "handgun",
+      "serialNumber": "SIG987",
+      "notes": "Duty pistol",
+      "cleaningIntervalRounds": 750,
+      "cleaningIntervalDays": null,
+      "initialRounds": 0,
+      "createdAt": "2024-07-01T00:00:00.000Z",
+      "updatedAt": "2024-07-01T00:00:00.000Z"
+    }
+  ],
+  "weaponCleanings": [],
+  "weaponMaintenanceSchedules": [
+    {
+      "id": 101,
+      "weaponId": 1,
+      "userId": 1,
+      "name": "Field Clean",
+      "afterFiring": true,
+      "intervalRounds": null,
+      "intervalDays": null,
+      "instructions": "Wipe down and re-oil",
+      "baselineRounds": null,
+      "baselineAt": null,
+      "supersedesScheduleIds": [],
+      "sortOrder": 0,
+      "createdAt": "2024-07-01T00:00:00.000Z",
+      "updatedAt": "2024-07-01T00:00:00.000Z"
+    },
+    {
+      "id": 102,
+      "weaponId": 1,
+      "userId": 1,
+      "name": "Deep Clean",
+      "afterFiring": false,
+      "intervalRounds": 750,
+      "intervalDays": 180,
+      "instructions": "Detail strip and inspect",
+      "baselineRounds": 0,
+      "baselineAt": "2024-07-01T00:00:00.000Z",
+      "supersedesScheduleIds": [101],
+      "sortOrder": 1,
+      "createdAt": "2024-07-01T00:00:00.000Z",
+      "updatedAt": "2024-07-01T00:00:00.000Z"
+    }
+  ],
+  "weaponMaintenanceLogs": [
+    {
+      "id": 201,
+      "weaponId": 1,
+      "userId": 1,
+      "scheduleId": 102,
+      "title": "Deep Clean",
+      "satisfiedScheduleIds": [101, 102],
+      "performedAt": "2024-08-15T14:00:00.000Z",
+      "roundCountAtMaintenance": 750,
+      "note": "Full detail strip",
+      "legacyCleaningId": null,
+      "createdAt": "2024-08-15T14:00:00.000Z"
+    }
+  ],
+  "ammoTypes": [],
+  "ammoTransactions": [],
+  "ammoLedgerEntries": [],
+  "rangeDaySessions": [],
+  "rangeDayWeapons": [],
+  "rangeDayStrings": []
+}
