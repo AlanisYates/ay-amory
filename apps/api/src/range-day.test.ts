@@ -157,6 +157,23 @@ vi.mock('./ammo-repository', async (importOriginal) => {
       _sessions.filter(s => s.userId === userId)
     ),
 
+    listRangeDaySessionsWithSummary: vi.fn(async (userId: number) => {
+      const userSessions = _sessions.filter(s => s.userId === userId)
+      const sessionIds = new Set(userSessions.map(s => s.id))
+      return actual.attachRangeDaySummaries(
+        userSessions as any,
+        _rangeDayWeapons
+          .filter(rw => sessionIds.has(rw.sessionId))
+          .map(rw => ({ sessionId: rw.sessionId, id: rw.weaponId, name: `Weapon #${rw.weaponId}`, caliber: '9mm' })),
+        _rangeDayStrings
+          .filter(str => sessionIds.has(str.sessionId))
+          .map(str => ({ sessionId: str.sessionId, rounds: str.rounds })),
+        _transactions
+          .filter(t => t.userId === userId && t.rangeDaySessionId != null && sessionIds.has(t.rangeDaySessionId) && t.price != null)
+          .map(t => ({ rangeDaySessionId: t.rangeDaySessionId, price: t.price })),
+      )
+    }),
+
     endRangeDaySession: vi.fn(async (id: number) => {
       const idx = _sessions.findIndex(s => s.id === id)
       if (idx !== -1) _sessions[idx] = { ..._sessions[idx], endedAt: new Date(), status: 'ended' }

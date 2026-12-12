@@ -1,5 +1,5 @@
 import { db, ammoTypes, ammoTransactions, ammoLedgerEntries, rangeDaySessions, rangeDayWeapons, rangeDayStrings, weapons, type RangeDayGearPlan } from '@ay-armory/db'
-import { eq, and, gte, lte, sql, inArray } from 'drizzle-orm'
+import { eq, and, gte, lte, sql, inArray, isNotNull } from 'drizzle-orm'
 
 export type { RangeDayGearPlan }
 export type AmmoType = typeof ammoTypes.$inferSelect
@@ -8,6 +8,61 @@ export type AmmoLedgerEntry = typeof ammoLedgerEntries.$inferSelect
 export type RangeDaySession = typeof rangeDaySessions.$inferSelect
 export type Weapon = typeof weapons.$inferSelect
 export type RangeDayString = typeof rangeDayStrings.$inferSelect
+
+export type RangeDaySessionWeaponSummary = {
+  id: number
+  name: string
+  caliber: string
+}
+
+export type RangeDaySessionSummary = RangeDaySession & {
+  totalRounds: number
+  stringCount: number
+  weapons: RangeDaySessionWeaponSummary[]
+  onSiteSpendCents: number
+}
+
+export function attachRangeDaySummaries(
+  sessions: RangeDaySession[],
+  weaponRows: { sessionId: number; id: number; name: string; caliber: string }[],
+  stringRows: { sessionId: number; rounds: number }[],
+  pricedTxRows: { rangeDaySessionId: number | null; price: number | null }[],
+): RangeDaySessionSummary[] {
+  const weaponsBySession = new Map<number, RangeDaySessionWeaponSummary[]>()
+  for (const r of weaponRows) {
+    const arr = weaponsBySession.get(r.sessionId) ?? []
+    arr.push({ id: r.id, name: r.name, caliber: r.caliber })
+    weaponsBySession.set(r.sessionId, arr)
+  }
+
+  const roundsBySession = new Map<number, { totalRounds: number; stringCount: number }>()
+  for (const r of stringRows) {
+    const cur = roundsBySession.get(r.sessionId) ?? { totalRounds: 0, stringCount: 0 }
+    cur.totalRounds += Number(r.rounds ?? 0)
+    cur.stringCount += 1
+    roundsBySession.set(r.sessionId, cur)
+  }
+
+  const spendBySession = new Map<number, number>()
+  for (const r of pricedTxRows) {
+    if (r.rangeDaySessionId == null || r.price == null) continue
+    spendBySession.set(
+      r.rangeDaySessionId,
+      (spendBySession.get(r.rangeDaySessionId) ?? 0) + Number(r.price),
+    )
+  }
+
+  return sessions.map((s) => {
+    const roundStats = roundsBySession.get(s.id)
+    return {
+      ...s,
+      totalRounds: roundStats?.totalRounds ?? 0,
+      stringCount: roundStats?.stringCount ?? 0,
+      weapons: weaponsBySession.get(s.id) ?? [],
+      onSiteSpendCents: spendBySession.get(s.id) ?? 0,
+    }
+  })
+}
 
 export type GunLoadedRow = { weaponId: number | null; ammoTypeId: number; qty: number }
 
@@ -250,6 +305,47 @@ export const ammoRepository = {
 
   async listRangeDaySessions(userId: number): Promise<RangeDaySession[]> {
     return db.select().from(rangeDaySessions).where(eq(rangeDaySessions.userId, userId))
+  },
+
+  async listRangeDaySessionsWithSummary(userId: number): Promise<RangeDaySessionSummary[]> {
+    const sessions = await this.listRangeDaySessions(userId)
+    if (sessions.length === 0) return []
+
+    const sessionIds = sessions.map(s => s.id)
+    const [weaponRows, stringRows, pricedTxRows] = await Promise.all([
+      db
+        .select({
+          sessionId: rangeDayWeapons.sessionId,
+          id: weapons.id,
+          name: weapons.name,
+          caliber: weapons.caliber,
+        })
+        .from(rangeDayWeapons)
+        .innerJoin(weapons, eq(rangeDayWeapons.weaponId, weapons.id))
+        .where(inArray(rangeDayWeapons.sessionId, sessionIds)),
+      db
+        .select({
+          sessionId: rangeDayStrings.sessionId,
+          rounds: rangeDayStrings.rounds,
+        })
+        .from(rangeDayStrings)
+        .where(inArray(rangeDayStrings.sessionId, sessionIds)),
+      db
+        .select({
+          rangeDaySessionId: ammoTransactions.rangeDaySessionId,
+          price: ammoTransactions.price,
+        })
+        .from(ammoTransactions)
+        .where(
+          and(
+            eq(ammoTransactions.userId, userId),
+            inArray(ammoTransactions.rangeDaySessionId, sessionIds),
+            isNotNull(ammoTransactions.price),
+          ),
+        ),
+    ])
+
+    return attachRangeDaySummaries(sessions, weaponRows, stringRows, pricedTxRows)
   },
 
   async endRangeDaySession(id: number): Promise<RangeDaySession> {
