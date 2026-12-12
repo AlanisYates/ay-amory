@@ -121,6 +121,7 @@ vi.mock('./weapons-repository', async (importOriginal) => {
           id: nextAccId++,
           userId: data.userId,
           weaponId: data.weaponId ?? null,
+          mounted: data.weaponId != null ? (data.mounted ?? true) : false,
           category: data.category,
           name: data.name,
           brand: data.brand ?? null,
@@ -262,11 +263,29 @@ describe('Weapon Accessories API & Gear Summary', () => {
     const optic = await c1.json()
     expect(optic).toMatchObject({
       weaponId: 1,
+      mounted: true,
       category: 'optic',
       name: 'Holosun 507C X2',
       brand: 'Holosun',
       batteryType: 'CR1632',
     })
+
+    // Unmount optic (still assigned to weapon 1 in rotation) then re-mount
+    const unmountRes = await weaponsApp.request(`/accessories/${optic.id}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ mounted: false }),
+    })
+    expect(unmountRes.status).toBe(200)
+    expect(await unmountRes.json()).toMatchObject({ weaponId: 1, mounted: false })
+
+    const remountRes = await weaponsApp.request(`/accessories/${optic.id}`, {
+      method: 'PATCH',
+      headers,
+      body: JSON.stringify({ mounted: true }),
+    })
+    expect(remountRes.status).toBe(200)
+    expect(await remountRes.json()).toMatchObject({ weaponId: 1, mounted: true })
 
     // Create unassigned holster in Safe
     const c2 = await weaponsApp.request('/accessories', {

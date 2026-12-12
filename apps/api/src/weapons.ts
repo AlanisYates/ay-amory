@@ -100,9 +100,11 @@ weapons.post('/accessories', async (c) => {
   }
 
   const trimOrNull = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
+  const mounted = weaponId != null ? (body.mounted !== undefined ? Boolean(body.mounted) : true) : false
   const created = await weaponsRepository.createAccessory({
     userId,
     weaponId,
+    mounted,
     category,
     name,
     brand: trimOrNull(body.brand),
@@ -138,6 +140,7 @@ weapons.patch('/accessories/:accessoryId', async (c) => {
   if (body.weaponId !== undefined) {
     if (body.weaponId === null || body.weaponId === '') {
       patch.weaponId = null
+      patch.mounted = false
     } else {
       const wid = Number(body.weaponId)
       if (!Number.isInteger(wid) || wid <= 0) {
@@ -146,7 +149,14 @@ weapons.patch('/accessories/:accessoryId', async (c) => {
       const weapon = await weaponsRepository.getWeapon(wid, userId)
       if (!weapon) return c.json({ error: 'Weapon not found' }, 404)
       patch.weaponId = wid
+      if (body.mounted === undefined && existing.weaponId == null) {
+        patch.mounted = true
+      }
     }
+  }
+  if (body.mounted !== undefined) {
+    const nextWeaponId = patch.weaponId !== undefined ? patch.weaponId : existing.weaponId
+    patch.mounted = nextWeaponId != null ? Boolean(body.mounted) : false
   }
   if (body.brand !== undefined) patch.brand = trimOrNull(body.brand)
   if (body.serialNumber !== undefined) patch.serialNumber = trimOrNull(body.serialNumber)

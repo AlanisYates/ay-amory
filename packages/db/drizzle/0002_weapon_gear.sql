@@ -14,6 +14,7 @@ CREATE TABLE IF NOT EXISTS "weapon_accessories" (
 	"id" serial PRIMARY KEY NOT NULL,
 	"user_id" integer NOT NULL,
 	"weapon_id" integer,
+	"mounted" boolean DEFAULT true NOT NULL,
 	"category" text NOT NULL,
 	"name" text NOT NULL,
 	"brand" text,

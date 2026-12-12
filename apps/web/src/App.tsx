@@ -119,6 +119,7 @@ type WeaponAccessory = {
   id: number
   userId: number
   weaponId: number | null
+  mounted: boolean
   category: AccessoryCategory
   name: string
   brand: string | null
@@ -4541,6 +4542,7 @@ function AccessoryForm({
   weapons,
   initial,
   defaultWeaponId,
+  defaultMounted = true,
   showWeaponSelect = true,
   onSave,
   onCancel,
@@ -4548,6 +4550,7 @@ function AccessoryForm({
   weapons: Weapon[]
   initial?: WeaponAccessory | null
   defaultWeaponId?: number | null
+  defaultMounted?: boolean
   showWeaponSelect?: boolean
   onSave: (payload: {
     name: string
@@ -4557,6 +4560,7 @@ function AccessoryForm({
     batteryType: string | null
     notes: string | null
     weaponId: number | null
+    mounted: boolean
   }) => Promise<string | null>
   onCancel: () => void
 }) {
@@ -4569,6 +4573,9 @@ function AccessoryForm({
   const [weaponId, setWeaponId] = useState<string>(
     initial ? (initial.weaponId != null ? String(initial.weaponId) : '') : (defaultWeaponId != null ? String(defaultWeaponId) : ''),
   )
+  const [mounted, setMounted] = useState<boolean>(
+    initial ? Boolean(initial.mounted) : defaultMounted,
+  )
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
 
@@ -4577,6 +4584,7 @@ function AccessoryForm({
     if (!name.trim()) { setErr('Name is required'); return }
     setBusy(true)
     setErr('')
+    const parsedWeaponId = weaponId ? Number(weaponId) : null
     const errorMsg = await onSave({
       name: name.trim(),
       category,
@@ -4584,7 +4592,8 @@ function AccessoryForm({
       serialNumber: serialNumber.trim() || null,
       batteryType: batteryType.trim() || null,
       notes: notes.trim() || null,
-      weaponId: weaponId ? Number(weaponId) : null,
+      weaponId: parsedWeaponId,
+      mounted: parsedWeaponId != null ? mounted : false,
     })
     setBusy(false)
     if (errorMsg) setErr(errorMsg)
@@ -4651,6 +4660,17 @@ function AccessoryForm({
         placeholder="Notes (e.g. Zeroed @ 15 yds, torque 15 in-lbs)"
         className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900"
       />
+      {(weaponId !== '' || (!showWeaponSelect && defaultWeaponId != null)) && (
+        <label className="flex items-center gap-2 text-xs text-neutral-700 dark:text-neutral-300 cursor-pointer pt-0.5">
+          <input
+            type="checkbox"
+            checked={mounted}
+            onChange={e => setMounted(e.target.checked)}
+            className="accent-blue-600"
+          />
+          <span>Currently mounted (uncheck for unmounted / rotation for this weapon)</span>
+        </label>
+      )}
       <div className="flex gap-2 mt-1">
         <button type="submit" disabled={busy} className="text-xs px-3 py-1.5 bg-black text-white rounded-md cursor-pointer hover:opacity-80 disabled:opacity-40">
           {busy ? 'Saving…' : initial ? 'Save Gear' : 'Add Gear'}
@@ -5130,7 +5150,8 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false)
   const [activeAmmo, setActiveAmmo] = useState<number | null>(null)
 
-  // Magazine inline form state
+  // Gear & Magazines edit mode + inline form state
+  const [editingGearCard, setEditingGearCard] = useState(false)
   const [showAddMag, setShowAddMag] = useState(false)
   const [editingMagId, setEditingMagId] = useState<number | null>(null)
   const [magQty, setMagQty] = useState('1')
@@ -5533,12 +5554,140 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
           if (res.ok) await loadGear()
         }
 
+        const mountedAccessories = accessories.filter(a => a.mounted !== false)
+        const unmountedAccessories = accessories.filter(a => a.mounted === false)
+
+        const renderAccessoryCard = (acc: WeaponAccessory) => {
+          const meta = getAccessoryCategoryMeta(acc.category)
+          const isMounted = acc.mounted !== false
+          return (
+            <div key={acc.id} className="rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50/70 dark:bg-neutral-800/50 px-3 py-2.5">
+              {editingGearCard && editingGearId === acc.id ? (
+                <AccessoryForm
+                  weapons={weapons}
+                  initial={acc}
+                  onSave={async (payload) => {
+                    const res = await apiFetch(`/weapons/accessories/${acc.id}`, {
+                      method: 'PATCH',
+                      body: JSON.stringify(payload),
+                    })
+                    if (!res.ok) {
+                      const d = await res.json().catch(() => ({ error: 'Failed to update gear' }))
+                      return d.error || 'Failed to update gear'
+                    }
+                    setEditingGearId(null)
+                    await loadGear()
+                    return null
+                  }}
+                  onCancel={() => setEditingGearId(null)}
+                />
+              ) : (
+                <div className="flex flex-col gap-1.5">
+                  <div className="flex items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${meta.chipClass}`}>
+                          {meta.badge}
+                        </span>
+                        {acc.batteryType && (
+                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-neutral-200/80 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-200">
+                            {acc.batteryType}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100 mt-1">
+                        {acc.name}
+                        {acc.brand && !acc.name.toLowerCase().includes(acc.brand.toLowerCase()) && (
+                          <span className="text-xs font-normal text-neutral-500 dark:text-neutral-400"> · {acc.brand}</span>
+                        )}
+                      </p>
+                      {acc.serialNumber && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">S/N: {acc.serialNumber}</p>}
+                      {acc.notes && <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">{acc.notes}</p>}
+                    </div>
+                  </div>
+                  {editingGearCard && (
+                    <div className="flex items-center gap-1.5 flex-wrap pt-1.5 border-t border-neutral-200/60 dark:border-neutral-700/60">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          const res = await apiFetch(`/weapons/accessories/${acc.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ mounted: !isMounted }),
+                          })
+                          if (res.ok) await loadGear()
+                        }}
+                        className="text-[11px] px-2 py-0.5 border border-neutral-300 dark:border-neutral-600 rounded hover:bg-neutral-100 dark:hover:bg-neutral-700 cursor-pointer font-medium"
+                      >
+                        {isMounted ? 'Unmount' : 'Mount'}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => { setEditingGearId(acc.id); setShowAddGear(false) }}
+                        className="text-[11px] px-2 py-0.5 border border-neutral-200 dark:border-neutral-700 rounded hover:bg-neutral-100 dark:hover:bg-neutral-700 cursor-pointer"
+                      >
+                        Edit
+                      </button>
+                      <select
+                        value={String(weaponId)}
+                        onChange={async (e) => {
+                          const nextWid = e.target.value ? Number(e.target.value) : null
+                          if (nextWid === weaponId) return
+                          const res = await apiFetch(`/weapons/accessories/${acc.id}`, {
+                            method: 'PATCH',
+                            body: JSON.stringify({ weaponId: nextWid }),
+                          })
+                          if (res.ok) await loadGear()
+                        }}
+                        className="text-[11px] px-1.5 py-0.5 border border-neutral-200 dark:border-neutral-700 rounded bg-white dark:bg-neutral-900 cursor-pointer"
+                        title="Move to Safe or reassign to another weapon"
+                      >
+                        <option value={String(weaponId)}>{isMounted ? 'Mounted here' : 'For this gun'}</option>
+                        <option value="">Move to Safe (Unassigned)</option>
+                        {weapons.filter(other => other.id !== weaponId).map(other => (
+                          <option key={other.id} value={String(other.id)}>Move to {other.name}</option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          if (!confirm(`Delete ${acc.name}?`)) return
+                          const res = await apiFetch(`/weapons/accessories/${acc.id}`, { method: 'DELETE' })
+                          if (res.ok) await loadGear()
+                        }}
+                        className="text-[11px] px-2 py-0.5 border border-red-200 text-red-600 rounded hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer ml-auto"
+                      >
+                        Delete
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+          )
+        }
+
         return (
           <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-6 shadow-sm mb-8">
             <div className="flex items-center justify-between mb-4">
               <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
                 Gear &amp; Magazines
               </p>
+              <button
+                type="button"
+                onClick={() => {
+                  if (editingGearCard) {
+                    resetMagForm()
+                    setShowAddGear(false)
+                    setEditingGearId(null)
+                    setEditingGearCard(false)
+                  } else {
+                    setEditingGearCard(true)
+                  }
+                }}
+                className={`text-xs px-2.5 py-1 rounded-lg border cursor-pointer transition-colors ${editingGearCard ? 'bg-black dark:bg-white text-white dark:text-black border-black dark:border-white font-semibold' : 'border-neutral-300 dark:border-neutral-600 text-neutral-600 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800'}`}
+              >
+                {editingGearCard ? 'Done' : 'Edit'}
+              </button>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -5551,27 +5700,29 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
                       {totalMagCount} {totalMagCount === 1 ? 'mag' : 'mags'}
                     </span>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      if (showAddMag) resetMagForm()
-                      else {
-                        setEditingMagId(null)
-                        setMagQty('1')
-                        setMagCap('')
-                        setMagBrand('')
-                        setMagNotes('')
-                        setMagErr('')
-                        setShowAddMag(true)
-                      }
-                    }}
-                    className="text-xs px-2.5 py-1 border border-neutral-300 dark:border-neutral-600 rounded-lg cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800"
-                  >
-                    {showAddMag ? 'Cancel' : '+ Add Mags'}
-                  </button>
+                  {editingGearCard && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        if (showAddMag) resetMagForm()
+                        else {
+                          setEditingMagId(null)
+                          setMagQty('1')
+                          setMagCap('')
+                          setMagBrand('')
+                          setMagNotes('')
+                          setMagErr('')
+                          setShowAddMag(true)
+                        }
+                      }}
+                      className="text-xs px-2.5 py-1 border border-neutral-300 dark:border-neutral-600 rounded-lg cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800"
+                    >
+                      {showAddMag ? 'Cancel' : '+ Add Mags'}
+                    </button>
+                  )}
                 </div>
 
-                {showAddMag && (
+                {editingGearCard && showAddMag && (
                   <form onSubmit={(e) => submitMag(e)} className="rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/70 p-3 flex flex-col gap-2">
                     {magErr && <p className="text-xs text-red-500">{magErr}</p>}
                     <div className="grid grid-cols-2 gap-2">
@@ -5622,13 +5773,13 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
 
                 {magazines.length === 0 ? (
                   <p className="text-xs text-neutral-400 dark:text-neutral-500 py-2">
-                    No magazines tracked yet.
+                    No magazines tracked yet.{!editingGearCard ? ' Tap Edit to add.' : ''}
                   </p>
                 ) : (
                   <div className="flex flex-col gap-2">
                     {magazines.map(m => (
                       <div key={m.id} className="rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50/70 dark:bg-neutral-800/50 px-3 py-2.5">
-                        {editingMagId === m.id ? (
+                        {editingGearCard && editingMagId === m.id ? (
                           <form onSubmit={(e) => submitMag(e, m.id)} className="flex flex-col gap-2">
                             {magErr && <p className="text-xs text-red-500">{magErr}</p>}
                             <div className="grid grid-cols-2 gap-2">
@@ -5674,39 +5825,41 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
                               </p>
                               {m.notes && <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate mt-0.5">{m.notes}</p>}
                             </div>
-                            <div className="flex items-center gap-1 shrink-0">
-                              <button
-                                type="button"
-                                onClick={() => adjustMagQty(m, -1)}
-                                disabled={m.quantity <= 1}
-                                title="Decrease quantity"
-                                className="w-6 h-6 flex items-center justify-center rounded border border-neutral-300 dark:border-neutral-600 text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-700 disabled:opacity-30 cursor-pointer"
-                              >
-                                −
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => adjustMagQty(m, 1)}
-                                title="Increase quantity"
-                                className="w-6 h-6 flex items-center justify-center rounded border border-neutral-300 dark:border-neutral-600 text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-700 cursor-pointer"
-                              >
-                                +
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => startEditMag(m)}
-                                className="text-[11px] px-2 py-1 border border-neutral-200 dark:border-neutral-700 rounded hover:bg-neutral-100 dark:hover:bg-neutral-700 cursor-pointer ml-1"
-                              >
-                                Edit
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => deleteMag(m)}
-                                className="text-[11px] px-2 py-1 border border-red-200 text-red-600 rounded hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
-                              >
-                                Delete
-                              </button>
-                            </div>
+                            {editingGearCard && (
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={() => adjustMagQty(m, -1)}
+                                  disabled={m.quantity <= 1}
+                                  title="Decrease quantity"
+                                  className="w-6 h-6 flex items-center justify-center rounded border border-neutral-300 dark:border-neutral-600 text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-700 disabled:opacity-30 cursor-pointer"
+                                >
+                                  −
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => adjustMagQty(m, 1)}
+                                  title="Increase quantity"
+                                  className="w-6 h-6 flex items-center justify-center rounded border border-neutral-300 dark:border-neutral-600 text-xs font-semibold hover:bg-neutral-100 dark:hover:bg-neutral-700 cursor-pointer"
+                                >
+                                  +
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => startEditMag(m)}
+                                  className="text-[11px] px-2 py-1 border border-neutral-200 dark:border-neutral-700 rounded hover:bg-neutral-100 dark:hover:bg-neutral-700 cursor-pointer ml-1"
+                                >
+                                  Edit
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => deleteMag(m)}
+                                  className="text-[11px] px-2 py-1 border border-red-200 text-red-600 rounded hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            )}
                           </div>
                         )}
                       </div>
@@ -5715,31 +5868,33 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
                 )}
               </div>
 
-              {/* Mounted Gear & Accessories Section */}
+              {/* Mounted & Unmounted (Rotation) Gear Section */}
               <div className="flex flex-col gap-3">
                 <div className="flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <h4 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">Mounted Gear</h4>
-                    {accessories.length > 0 && (
+                    {mountedAccessories.length > 0 && (
                       <span className="text-xs px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 tabular-nums">
-                        {accessories.length}
+                        {mountedAccessories.length}
                       </span>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowAddGear(s => !s)
-                      setEditingGearId(null)
-                      setAddGearTab('new')
-                    }}
-                    className="text-xs px-2.5 py-1 border border-neutral-300 dark:border-neutral-600 rounded-lg cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800"
-                  >
-                    {showAddGear ? 'Cancel' : '+ Add Gear'}
-                  </button>
+                  {editingGearCard && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setShowAddGear(s => !s)
+                        setEditingGearId(null)
+                        setAddGearTab('new')
+                      }}
+                      className="text-xs px-2.5 py-1 border border-neutral-300 dark:border-neutral-600 rounded-lg cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800"
+                    >
+                      {showAddGear ? 'Cancel' : '+ Add Gear'}
+                    </button>
+                  )}
                 </div>
 
-                {showAddGear && (
+                {editingGearCard && showAddGear && (
                   <div className="flex flex-col gap-2">
                     {unassignedAccessories.length > 0 && (
                       <div className="flex gap-1.5 text-xs">
@@ -5770,22 +5925,40 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
                                 <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full shrink-0 ${meta.chipClass}`}>{meta.badge}</span>
                                 <span className="text-xs font-medium truncate">{u.name}</span>
                               </div>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  const res = await apiFetch(`/weapons/accessories/${u.id}`, {
-                                    method: 'PATCH',
-                                    body: JSON.stringify({ weaponId }),
-                                  })
-                                  if (res.ok) {
-                                    setShowAddGear(false)
-                                    await loadGear()
-                                  }
-                                }}
-                                className="text-[11px] px-2 py-0.5 bg-black text-white rounded cursor-pointer hover:opacity-80 shrink-0"
-                              >
-                                Attach
-                              </button>
+                              <div className="flex items-center gap-1 shrink-0">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await apiFetch(`/weapons/accessories/${u.id}`, {
+                                      method: 'PATCH',
+                                      body: JSON.stringify({ weaponId, mounted: true }),
+                                    })
+                                    if (res.ok) {
+                                      setShowAddGear(false)
+                                      await loadGear()
+                                    }
+                                  }}
+                                  className="text-[11px] px-2 py-0.5 bg-black text-white rounded cursor-pointer hover:opacity-80"
+                                >
+                                  Mount
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    const res = await apiFetch(`/weapons/accessories/${u.id}`, {
+                                      method: 'PATCH',
+                                      body: JSON.stringify({ weaponId, mounted: false }),
+                                    })
+                                    if (res.ok) {
+                                      setShowAddGear(false)
+                                      await loadGear()
+                                    }
+                                  }}
+                                  className="text-[11px] px-2 py-0.5 border border-neutral-300 dark:border-neutral-600 rounded cursor-pointer hover:bg-neutral-100 dark:hover:bg-neutral-800"
+                                >
+                                  Rotation
+                                </button>
+                              </div>
                             </div>
                           )
                         })}
@@ -5814,104 +5987,37 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
                   </div>
                 )}
 
-                {accessories.length === 0 ? (
+                {mountedAccessories.length === 0 ? (
                   <p className="text-xs text-neutral-400 dark:text-neutral-500 py-2">
-                    No mounted optics, lights, holsters, or accessories yet.
+                    No mounted gear yet.{!editingGearCard && unmountedAccessories.length === 0 ? ' Tap Edit to add.' : ''}
                   </p>
                 ) : (
                   <div className="flex flex-col gap-2">
-                    {accessories.map(acc => {
-                      const meta = getAccessoryCategoryMeta(acc.category)
-                      return (
-                        <div key={acc.id} className="rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50/70 dark:bg-neutral-800/50 px-3 py-2.5">
-                          {editingGearId === acc.id ? (
-                            <AccessoryForm
-                              weapons={weapons}
-                              initial={acc}
-                              onSave={async (payload) => {
-                                const res = await apiFetch(`/weapons/accessories/${acc.id}`, {
-                                  method: 'PATCH',
-                                  body: JSON.stringify(payload),
-                                })
-                                if (!res.ok) {
-                                  const d = await res.json().catch(() => ({ error: 'Failed to update gear' }))
-                                  return d.error || 'Failed to update gear'
-                                }
-                                setEditingGearId(null)
-                                await loadGear()
-                                return null
-                              }}
-                              onCancel={() => setEditingGearId(null)}
-                            />
-                          ) : (
-                            <div className="flex flex-col gap-1.5">
-                              <div className="flex items-start justify-between gap-2">
-                                <div className="min-w-0">
-                                  <div className="flex items-center gap-1.5 flex-wrap">
-                                    <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${meta.chipClass}`}>
-                                      {meta.badge}
-                                    </span>
-                                    {acc.batteryType && (
-                                      <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-neutral-200/80 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-200">
-                                        {acc.batteryType}
-                                      </span>
-                                    )}
-                                  </div>
-                                  <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100 mt-1">
-                                    {acc.name}
-                                    {acc.brand && !acc.name.toLowerCase().includes(acc.brand.toLowerCase()) && (
-                                      <span className="text-xs font-normal text-neutral-500 dark:text-neutral-400"> · {acc.brand}</span>
-                                    )}
-                                  </p>
-                                  {acc.serialNumber && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">S/N: {acc.serialNumber}</p>}
-                                  {acc.notes && <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">{acc.notes}</p>}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-1.5 flex-wrap pt-1 border-t border-neutral-200/60 dark:border-neutral-700/60">
-                                <button
-                                  type="button"
-                                  onClick={() => { setEditingGearId(acc.id); setShowAddGear(false) }}
-                                  className="text-[11px] px-2 py-0.5 border border-neutral-200 dark:border-neutral-700 rounded hover:bg-neutral-100 dark:hover:bg-neutral-700 cursor-pointer"
-                                >
-                                  Edit
-                                </button>
-                                <select
-                                  value={String(weaponId)}
-                                  onChange={async (e) => {
-                                    const nextWid = e.target.value ? Number(e.target.value) : null
-                                    if (nextWid === weaponId) return
-                                    const res = await apiFetch(`/weapons/accessories/${acc.id}`, {
-                                      method: 'PATCH',
-                                      body: JSON.stringify({ weaponId: nextWid }),
-                                    })
-                                    if (res.ok) await loadGear()
-                                  }}
-                                  className="text-[11px] px-1.5 py-0.5 border border-neutral-200 dark:border-neutral-700 rounded bg-white dark:bg-neutral-900 cursor-pointer"
-                                  title="Move to Safe or reassign to another weapon"
-                                >
-                                  <option value={String(weaponId)}>Mounted here</option>
-                                  <option value="">Move to Safe (Unassigned)</option>
-                                  {weapons.filter(other => other.id !== weaponId).map(other => (
-                                    <option key={other.id} value={String(other.id)}>Move to {other.name}</option>
-                                  ))}
-                                </select>
-                                <button
-                                  type="button"
-                                  onClick={async () => {
-                                    if (!confirm(`Delete ${acc.name}?`)) return
-                                    const res = await apiFetch(`/weapons/accessories/${acc.id}`, { method: 'DELETE' })
-                                    if (res.ok) await loadGear()
-                                  }}
-                                  className="text-[11px] px-2 py-0.5 border border-red-200 text-red-600 rounded hover:bg-red-50 dark:hover:bg-red-950/30 cursor-pointer ml-auto"
-                                >
-                                  Delete
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                        </div>
-                      )
-                    })}
+                    {mountedAccessories.map(renderAccessoryCard)}
+                  </div>
+                )}
+
+                {(unmountedAccessories.length > 0 || editingGearCard) && (
+                  <div className="pt-2 border-t border-neutral-100 dark:border-neutral-800 flex flex-col gap-2">
+                    <div className="flex items-center gap-2">
+                      <h4 className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
+                        Unmounted / Rotation
+                      </h4>
+                      {unmountedAccessories.length > 0 && (
+                        <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 tabular-nums">
+                          {unmountedAccessories.length}
+                        </span>
+                      )}
+                    </div>
+                    {unmountedAccessories.length === 0 ? (
+                      <p className="text-xs text-neutral-400 dark:text-neutral-500">
+                        None — use Unmount on mounted gear or uncheck "Currently mounted" when adding holsters/rotation gear for this gun.
+                      </p>
+                    ) : (
+                      <div className="flex flex-col gap-2">
+                        {unmountedAccessories.map(renderAccessoryCard)}
+                      </div>
+                    )}
                   </div>
                 )}
 

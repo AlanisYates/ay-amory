@@ -147,6 +147,7 @@ export const weaponAccessories = pgTable('weapon_accessories', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').notNull().references(() => users.id),
   weaponId: integer('weapon_id').references(() => weapons.id, { onDelete: 'set null' }),
+  mounted: boolean('mounted').default(true).notNull(),
   category: text('category').notNull(), // optic | holster | light | sling | suppressor | part | other
   name: text('name').notNull(),
   brand: text('brand'),

@@ -172,6 +172,7 @@ export type UpdateMagazineData = {
 export type CreateAccessoryData = {
   userId: number
   weaponId?: number | null
+  mounted?: boolean
   category: string
   name: string
   brand?: string | null
@@ -182,6 +183,7 @@ export type CreateAccessoryData = {
 
 export type UpdateAccessoryData = {
   weaponId?: number | null
+  mounted?: boolean
   category?: string
   name?: string
   brand?: string | null
@@ -777,6 +779,7 @@ export const weaponsRepository = {
       .values({
         userId: data.userId,
         weaponId: data.weaponId ?? null,
+        mounted: data.weaponId != null ? (data.mounted ?? true) : false,
         category: data.category,
         name: data.name,
         brand: data.brand ?? null,
@@ -797,6 +800,7 @@ export const weaponsRepository = {
   ): Promise<WeaponAccessory | null> {
     const patch: Record<string, unknown> = { updatedAt: new Date() }
     if (data.weaponId !== undefined) patch.weaponId = data.weaponId
+    if (data.mounted !== undefined) patch.mounted = data.mounted
     if (data.category !== undefined) patch.category = data.category
     if (data.name !== undefined) patch.name = data.name
     if (data.brand !== undefined) patch.brand = data.brand

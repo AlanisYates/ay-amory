@@ -397,6 +397,7 @@ app.post('/import', async (c) => {
     await db.insert(weaponAccessories).values({
       userId,
       weaponId: newWeaponId,
+      mounted: newWeaponId != null ? (a.mounted !== undefined ? Boolean(a.mounted) : true) : false,
       category: a.category || 'other',
       name: a.name || 'Accessory',
       brand: a.brand ?? null,

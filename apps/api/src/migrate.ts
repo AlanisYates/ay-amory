@@ -113,6 +113,7 @@ export async function ensureSchema(): Promise<void> {
       "id" serial PRIMARY KEY NOT NULL,
       "user_id" integer NOT NULL,
       "weapon_id" integer,
+      "mounted" boolean DEFAULT true NOT NULL,
       "category" text NOT NULL,
       "name" text NOT NULL,
       "brand" text,
@@ -123,6 +124,7 @@ export async function ensureSchema(): Promise<void> {
       "updated_at" timestamp DEFAULT now() NOT NULL
     )`),
   )
+  await db.execute(sql.raw(`ALTER TABLE weapon_accessories ADD COLUMN IF NOT EXISTS mounted BOOLEAN DEFAULT true NOT NULL`))
 
   // Foreign keys (kept out of the baseline migration file because the
   // migrator splits statements on semicolons; these run as single statements).
