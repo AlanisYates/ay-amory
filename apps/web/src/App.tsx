@@ -8621,91 +8621,220 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
 }
 
 function ExportImportTab({ onImported }: { onImported?: () => void }) {
+  const confirmDialog = useConfirm()
   const [preview, setPreview] = useState<any>(null)
+  const [fileName, setFileName] = useState<string | null>(null)
+  const [dragging, setDragging] = useState(false)
   const [mode, setMode] = useState<'merge' | 'replace'>('merge')
   const [status, setStatus] = useState<string>('')
+  const [statusKind, setStatusKind] = useState<'success' | 'error' | null>(null)
+  const [exporting, setExporting] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [lastBackup, setLastBackup] = useState<BackupRecord | null>(getLastBackup)
   const fileRef = useRef<HTMLInputElement>(null)
 
+  useEffect(() => {
+    const refresh = () => setLastBackup(getLastBackup())
+    window.addEventListener(BACKUP_EVENT, refresh)
+    return () => window.removeEventListener(BACKUP_EVENT, refresh)
+  }, [])
+
+  const backupStale = lastBackup ? (Date.now() - new Date(lastBackup.at).getTime()) > 30 * 86400000 : false
+
   const handleExport = async () => {
+    if (exporting) return
+    setExporting(true)
     setStatus('')
-    const res = await apiFetch('/export')
-    if (!res.ok) { const d = await res.json().catch(() => ({ error: 'Failed' })); setStatus(d.error || 'Export failed'); return }
-    const data = await res.json()
-    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement('a')
-    a.href = url
-    a.download = `ay-armory-backup-${new Date().toISOString().slice(0, 10)}.json`
-    document.body.appendChild(a)
-    a.click()
-    a.remove()
-    URL.revokeObjectURL(url)
-    setStatus(`Exported ${data.weapons?.length ?? 0} weapons, ${data.weaponMagazines?.length ?? 0} mag sets, ${data.weaponAccessories?.length ?? 0} gear items, ${data.weaponMaintenanceSchedules?.length ?? 0} maintenance schedules, ${data.weaponMaintenanceLogs?.length ?? 0} maintenance logs, ${data.ammoTypes?.length ?? 0} ammo types, ${data.ammoTransactions?.length ?? 0} transactions`)
-    recordBackup('export', `${data.weapons?.length ?? 0} guns · ${data.ammoTypes?.length ?? 0} types · ${data.ammoTransactions?.length ?? 0} transactions`)
+    setStatusKind(null)
+    try {
+      const res = await apiFetch('/export')
+      if (!res.ok) {
+        const d = await res.json().catch(() => ({ error: 'Failed' }))
+        setStatus(d.error || 'Export failed')
+        setStatusKind('error')
+        return
+      }
+      const data = await res.json()
+      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = `ay-armory-backup-${new Date().toISOString().slice(0, 10)}.json`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+      setStatus(`Exported ${data.weapons?.length ?? 0} weapons, ${data.weaponMagazines?.length ?? 0} mag sets, ${data.weaponAccessories?.length ?? 0} gear items, ${data.weaponMaintenanceSchedules?.length ?? 0} maintenance schedules, ${data.weaponMaintenanceLogs?.length ?? 0} maintenance logs, ${data.ammoTypes?.length ?? 0} ammo types, ${data.ammoTransactions?.length ?? 0} transactions`)
+      setStatusKind('success')
+      recordBackup('export', `${data.weapons?.length ?? 0} guns · ${data.ammoTypes?.length ?? 0} types · ${data.ammoTransactions?.length ?? 0} transactions`)
+    } catch (err) {
+      setStatus(err instanceof TypeError ? 'Failed to connect to server' : 'Export failed')
+      setStatusKind('error')
+    } finally {
+      setExporting(false)
+    }
   }
 
-  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0]
-    if (!file) return
+  const loadBackupFile = async (file: File) => {
+    setFileName(file.name)
     try {
       const text = await file.text()
       const json = JSON.parse(text)
       if (!json.version) throw new Error('Invalid backup: missing version')
       setPreview(json)
       setStatus('')
+      setStatusKind(null)
     } catch (err: any) {
       setStatus(err.message || 'Invalid JSON')
+      setStatusKind('error')
       setPreview(null)
     }
   }
 
+  const onFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    await loadBackupFile(file)
+  }
+
+  const onDrop = async (e: React.DragEvent<HTMLDivElement>) => {
+    e.preventDefault()
+    setDragging(false)
+    const file = e.dataTransfer.files?.[0]
+    if (!file) return
+    await loadBackupFile(file)
+  }
+
+  const clearSelectedFile = () => {
+    setPreview(null)
+    setFileName(null)
+    if (fileRef.current) fileRef.current.value = ''
+  }
+
   const handleImport = async () => {
-    if (!preview) return
+    if (!preview || busy) return
+    if (mode === 'replace') {
+      const ok = await confirmDialog({
+        title: 'Replace all armory data?',
+        message: 'All existing weapons, magazines, gear, maintenance schedules & logs, ammo types, transactions, and range days will be permanently deleted and replaced with this backup.',
+        confirmLabel: 'Replace everything',
+        destructive: true,
+      })
+      if (!ok) return
+    }
     setBusy(true)
     setStatus('')
-    const res = await apiFetch('/import', {
-      method: 'POST',
-      body: JSON.stringify({ ...preview, mode }),
-    })
-    const d = await res.json().catch(() => ({}))
-    setBusy(false)
-    if (!res.ok) { setStatus(d.error || 'Import failed'); return }
-    setStatus(`Imported — weapons: ${d.imported?.weapons ?? 0}, mags: ${d.imported?.weaponMagazines ?? 0}, gear: ${d.imported?.weaponAccessories ?? 0}, schedules: ${d.imported?.weaponMaintenanceSchedules ?? 0}, maint logs: ${d.imported?.weaponMaintenanceLogs ?? 0}, ammoTypes: ${d.imported?.ammoTypes ?? 0}, sessions: ${d.imported?.rangeDaySessions ?? 0}, txs: ${d.imported?.transactions ?? 0} (${mode})`)
-    setPreview(null)
-    if (fileRef.current) fileRef.current.value = ''
-    recordBackup('import', `restored ${d.imported?.weapons ?? 0} guns · ${d.imported?.ammoTypes ?? 0} types (${mode})`)
-    onImported?.()
+    setStatusKind(null)
+    try {
+      const res = await apiFetch('/import', {
+        method: 'POST',
+        body: JSON.stringify({ ...preview, mode }),
+      })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok) {
+        setStatus(d.error || 'Import failed')
+        setStatusKind('error')
+        return
+      }
+      setStatus(`Imported — weapons: ${d.imported?.weapons ?? 0}, mags: ${d.imported?.weaponMagazines ?? 0}, gear: ${d.imported?.weaponAccessories ?? 0}, schedules: ${d.imported?.weaponMaintenanceSchedules ?? 0}, maint logs: ${d.imported?.weaponMaintenanceLogs ?? 0}, ammoTypes: ${d.imported?.ammoTypes ?? 0}, sessions: ${d.imported?.rangeDaySessions ?? 0}, txs: ${d.imported?.transactions ?? 0} (${mode})`)
+      setStatusKind('success')
+      clearSelectedFile()
+      recordBackup('import', `restored ${d.imported?.weapons ?? 0} guns · ${d.imported?.ammoTypes ?? 0} types (${mode})`)
+      onImported?.()
+    } catch (err) {
+      setStatus(err instanceof TypeError ? 'Failed to connect to server' : 'Import failed')
+      setStatusKind('error')
+    } finally {
+      setBusy(false)
+    }
   }
 
   return (
     <div className="max-w-2xl">
-      <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Backup & Restore</h3>
-      <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">Export a versioned JSON backup to move to a new phone/app, then restore it into another account. Includes weapons, magazines &amp; gear, maintenance schedules &amp; logs, ammo types, transactions, range days — prices stored as dollars.</p>
+      <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Backup &amp; Restore</h3>
+      <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">Export a versioned JSON backup to move to a new phone/app, then restore it into another account. Includes weapons, magazines &amp; gear, maintenance schedules &amp; logs, ammo types, transactions, range days — prices preserved in cents.</p>
 
-      <div className="mt-6 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5">
-        <h4 className="text-sm font-semibold">Export</h4>
-        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Downloads <span className="font-mono">ay-armory-backup-YYYY-MM-DD.json</span> (version 1, includes magazines, gear, and maintenance schedules &amp; history).</p>
-        <button onClick={handleExport} className="mt-3 px-4 py-2 bg-black text-white rounded-lg text-sm hover:opacity-80 cursor-pointer">Download Backup JSON</button>
+      <div className="mt-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-4 py-3 flex items-center gap-3">
+        <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${lastBackup == null || backupStale ? 'bg-amber-500' : 'bg-green-600'}`} />
+        <div className="min-w-0">
+          <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Last backup</p>
+          <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 truncate mt-0.5">
+            {lastBackup == null
+              ? 'Never backed up'
+              : `${new Date(lastBackup.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} · ${lastBackup.kind === 'export' ? 'exported' : 'restored'}`}
+          </p>
+          <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
+            {lastBackup == null ? 'Download a backup below to protect your armory data.' : lastBackup.summary}
+          </p>
+        </div>
       </div>
 
       <div className="mt-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5">
-        <h4 className="text-sm font-semibold">Restore (Import)</h4>
+        <h4 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">Export</h4>
+        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Downloads <span className="font-mono">ay-armory-backup-YYYY-MM-DD.json</span> (version 1, includes magazines, gear, and maintenance schedules &amp; history).</p>
+        <button
+          type="button"
+          onClick={handleExport}
+          disabled={exporting}
+          className="mt-3 px-4 py-2 bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 rounded-lg text-sm font-medium hover:opacity-85 disabled:opacity-50 cursor-pointer transition-opacity"
+        >
+          {exporting ? 'Exporting…' : 'Download Backup JSON'}
+        </button>
+      </div>
+
+      <div className="mt-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5">
+        <h4 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">Restore (Import)</h4>
         <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Pick a backup JSON exported from another account. Choose Merge (skip dupes) or Replace (wipe then restore).</p>
         <div className="flex gap-2 mt-3">
-          <label className={`flex-1 flex items-center gap-2 px-3 py-2 border rounded-lg cursor-pointer ${mode === 'merge' ? 'bg-black text-white border-black' : 'bg-white dark:bg-neutral-900 border-neutral-200 dark:border-neutral-700'}`}>
-            <input type="radio" name="mode" checked={mode === 'merge'} onChange={() => setMode('merge')} className="accent-black" />
+          <label className={`flex-1 flex items-center gap-2 px-3 py-2 border rounded-lg cursor-pointer transition-colors ${mode === 'merge' ? 'bg-neutral-900 text-white border-neutral-900 dark:bg-white dark:text-neutral-900 dark:border-white font-medium' : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800'}`}>
+            <input type="radio" name="mode" checked={mode === 'merge'} onChange={() => setMode('merge')} className="accent-current" />
             <span className="text-sm">Merge</span>
           </label>
-          <label className={`flex-1 flex items-center gap-2 px-3 py-2 border rounded-lg cursor-pointer ${mode === 'replace' ? 'bg-black text-white border-black' : 'bg-white dark:bg-neutral-900 border-neutral-200 dark:border-neutral-700'}`}>
-            <input type="radio" name="mode" checked={mode === 'replace'} onChange={() => setMode('replace')} className="accent-black" />
+          <label className={`flex-1 flex items-center gap-2 px-3 py-2 border rounded-lg cursor-pointer transition-colors ${mode === 'replace' ? 'bg-neutral-900 text-white border-neutral-900 dark:bg-white dark:text-neutral-900 dark:border-white font-medium' : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800'}`}>
+            <input type="radio" name="mode" checked={mode === 'replace'} onChange={() => setMode('replace')} className="accent-current" />
             <span className="text-sm">Replace</span>
           </label>
         </div>
-        <input ref={fileRef} type="file" accept=".json,application/json" onChange={onFile} className="mt-3 w-full text-sm" />
+
+        <input ref={fileRef} type="file" accept=".json,application/json" onChange={onFile} className="sr-only" />
+        <div
+          role="button"
+          tabIndex={0}
+          onClick={() => fileRef.current?.click()}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); fileRef.current?.click() } }}
+          onDragOver={e => { e.preventDefault(); setDragging(true) }}
+          onDragLeave={e => { e.preventDefault(); setDragging(false) }}
+          onDrop={onDrop}
+          className={`mt-3 rounded-xl border-2 border-dashed px-4 py-6 text-center cursor-pointer transition-colors ${
+            dragging
+              ? 'border-neutral-900 dark:border-white bg-neutral-100 dark:bg-neutral-800/80'
+              : 'border-neutral-300 dark:border-neutral-700 bg-neutral-50/60 dark:bg-neutral-950/40 hover:border-neutral-400 dark:hover:border-neutral-500'
+          }`}
+        >
+          <svg className="mx-auto h-6 w-6 text-neutral-400 dark:text-neutral-500" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+          {fileName ? (
+            <div className="mt-2">
+              <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100 truncate">{fileName}</p>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">Click or drop another JSON file to replace</p>
+            </div>
+          ) : (
+            <div className="mt-2">
+              <p className="text-sm font-medium text-neutral-700 dark:text-neutral-200">Drop backup JSON here, or click to browse</p>
+              <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-0.5">Accepts <span className="font-mono">.json</span> backup files</p>
+            </div>
+          )}
+        </div>
+
         {preview && (
           <div className="mt-3 rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 p-3 text-xs">
-            <p className="font-semibold">Preview — v{preview.version} exported {preview.exportedAt ? new Date(preview.exportedAt).toLocaleString() : ''}</p>
+            <div className="flex items-start justify-between gap-2">
+              <p className="font-semibold text-neutral-900 dark:text-neutral-100">Preview — v{preview.version} exported {preview.exportedAt ? new Date(preview.exportedAt).toLocaleString() : ''}</p>
+              <button type="button" onClick={clearSelectedFile} className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 cursor-pointer shrink-0">Clear</button>
+            </div>
             <p className="text-neutral-500 dark:text-neutral-400 mt-1">
               {preview.weapons?.length ?? 0} weapons ·{' '}
               {(Array.isArray(preview.weaponMagazines) || Array.isArray(preview.weaponAccessories)) && (
@@ -8718,10 +8847,38 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
                 : `${preview.weaponCleanings?.length ?? 0} cleanings`}{' '}
               · {preview.ammoTypes?.length ?? 0} ammo types · {preview.ammoTransactions?.length ?? 0} transactions · {preview.rangeDaySessions?.length ?? 0} range days
             </p>
-            <button onClick={handleImport} disabled={busy} className="mt-3 w-full px-4 py-2 bg-blue-600 text-white rounded-lg text-sm hover:bg-blue-700 disabled:opacity-40 cursor-pointer">{busy ? 'Importing…' : `Import as ${mode}`}</button>
+            {mode === 'replace' && (
+              <p className="mt-2 text-red-600 dark:text-red-400 font-medium">
+                Warning: Replace mode permanently deletes your current armory data before restoring.
+              </p>
+            )}
+            <button
+              type="button"
+              onClick={handleImport}
+              disabled={busy}
+              className={`mt-3 w-full px-4 py-2 text-white rounded-lg text-sm font-medium disabled:opacity-40 cursor-pointer transition-colors ${
+                mode === 'replace'
+                  ? 'bg-red-600 hover:bg-red-700'
+                  : 'bg-blue-600 hover:bg-blue-700'
+              }`}
+            >
+              {busy ? 'Importing…' : `Import as ${mode}`}
+            </button>
           </div>
         )}
-        {status && <p className="text-xs mt-3 tabular-nums whitespace-pre-wrap border-t border-neutral-100 dark:border-neutral-800 pt-3">{status}</p>}
+
+        {status && statusKind && (
+          <div
+            role={statusKind === 'error' ? 'alert' : 'status'}
+            className={`mt-3 rounded-lg border px-3.5 py-2.5 text-xs tabular-nums whitespace-pre-wrap ${
+              statusKind === 'success'
+                ? 'border-green-200 dark:border-green-900/60 bg-green-50 dark:bg-green-950/40 text-green-800 dark:text-green-200'
+                : 'border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 text-red-700 dark:text-red-300'
+            }`}
+          >
+            {status}
+          </div>
+        )}
       </div>
     </div>
   )
@@ -9090,9 +9247,13 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
               className="h-9 px-3 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm font-semibold text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer transition-colors">
               PPR
             </button>
-            <button onClick={() => go({ tab: 'backup', caliber: null, weaponId: null, ammoId: null })} title="Backup & settings"
-              className="w-9 h-9 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer transition-colors flex items-center justify-center">
-              <TabIcon name="gear" size={18} />
+            <button onClick={() => go({ tab: 'backup', caliber: null, weaponId: null, ammoId: null })} title="Backup & Restore"
+              className={`h-9 px-3 rounded-lg border text-sm font-semibold cursor-pointer transition-colors ${
+                tab === 'backup'
+                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900'
+                  : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-800'
+              }`}>
+              Backup
             </button>
             <button onClick={onToggleTheme} title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
               className="w-9 h-9 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer transition-colors flex items-center justify-center">
@@ -9103,7 +9264,7 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
               )}
             </button>
             <button onClick={onLogout}
-              className="text-sm px-4 py-2 rounded-lg bg-black text-white cursor-pointer hover:opacity-80 transition-opacity">
+              className="h-9 text-sm font-medium px-4 rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 cursor-pointer hover:opacity-85 transition-opacity">
               Logout
             </button>
           </div>
@@ -9463,11 +9624,32 @@ function AuthView({ onLogin }: { onLogin: (user: User, token: string) => void })
   const [mode, setMode] = useState<'signin' | 'signup'>('signin')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
+  const [submitting, setSubmitting] = useState(false)
   const [error, setError] = useState('')
+
+  const toggleMode = () => {
+    setMode(m => (m === 'signin' ? 'signup' : 'signin'))
+    setError('')
+    setConfirmPassword('')
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
+    if (submitting) return
     setError('')
+    if (mode === 'signup') {
+      if (password.length < 8) {
+        setError('Password must be at least 8 characters')
+        return
+      }
+      if (password !== confirmPassword) {
+        setError('Passwords do not match')
+        return
+      }
+    }
+    setSubmitting(true)
     const endpoint = mode === 'signin' ? '/auth/login' : '/auth/signup'
     try {
       const res = await fetch(endpoint, {
@@ -9481,24 +9663,110 @@ function AuthView({ onLogin }: { onLogin: (user: User, token: string) => void })
       onLogin(data.user!, data.token!)
     } catch (err) {
       setError(err instanceof TypeError ? 'Failed to connect to server' : 'Unknown error')
+    } finally {
+      setSubmitting(false)
     }
   }
 
   return (
-    <div className="flex items-center justify-center min-h-screen">
-      <form onSubmit={handleSubmit} className="flex flex-col gap-4 w-80">
-        <h1 className="text-2xl font-bold text-center">ay-armory</h1>
-        <input type="email" placeholder="Email" value={email} required
-          onChange={e => setEmail(e.target.value)} className="px-4 py-2 border rounded-lg" />
-        <input type="password" placeholder="Password" value={password} required
-          onChange={e => setPassword(e.target.value)} className="px-4 py-2 border rounded-lg" />
-        {error && <p className="text-red-500 text-sm">{error}</p>}
-        <button type="submit"
-          className="text-lg px-8 py-3 rounded-lg bg-black text-white cursor-pointer hover:opacity-80 transition-opacity">
-          {mode === 'signin' ? 'Sign In' : 'Sign Up'}
+    <div className="flex items-center justify-center min-h-screen px-4 bg-neutral-50 dark:bg-neutral-950">
+      <form
+        onSubmit={handleSubmit}
+        className="flex flex-col gap-4 max-w-sm w-full rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-6 sm:p-8 shadow-sm"
+      >
+        <div className="text-center">
+          <h1 className="text-2xl font-bold tracking-tight text-neutral-900 dark:text-neutral-100">ay-armory</h1>
+          <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1">
+            {mode === 'signin' ? 'Sign in to your armory' : 'Create your account'}
+          </p>
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="auth-email" className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
+            Email
+          </label>
+          <input
+            id="auth-email"
+            type="email"
+            autoComplete="email"
+            placeholder="you@example.com"
+            value={email}
+            required
+            onChange={e => setEmail(e.target.value)}
+            className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-neutral-900/20 dark:focus:ring-white/25"
+          />
+        </div>
+
+        <div className="flex flex-col gap-1.5">
+          <label htmlFor="auth-password" className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
+            Password
+          </label>
+          <div className="relative">
+            <input
+              id="auth-password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+              placeholder="Password"
+              value={password}
+              required
+              minLength={mode === 'signup' ? 8 : undefined}
+              onChange={e => setPassword(e.target.value)}
+              className="w-full px-3.5 py-2.5 pr-16 text-sm rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-neutral-900/20 dark:focus:ring-white/25"
+            />
+            <button
+              type="button"
+              onClick={() => setShowPassword(s => !s)}
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 px-2 py-1 text-xs font-medium text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer"
+            >
+              {showPassword ? 'Hide' : 'Show'}
+            </button>
+          </div>
+          {mode === 'signup' && (
+            <p className="text-[11px] text-neutral-400 dark:text-neutral-500">Use at least 8 characters.</p>
+          )}
+        </div>
+
+        {mode === 'signup' && (
+          <div className="flex flex-col gap-1.5">
+            <label htmlFor="auth-confirm-password" className="text-xs font-medium text-neutral-700 dark:text-neutral-300">
+              Confirm Password
+            </label>
+            <input
+              id="auth-confirm-password"
+              type={showPassword ? 'text' : 'password'}
+              autoComplete="new-password"
+              placeholder="Confirm password"
+              value={confirmPassword}
+              required
+              onChange={e => setConfirmPassword(e.target.value)}
+              className="w-full px-3.5 py-2.5 text-sm rounded-lg border border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-950 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-neutral-900/20 dark:focus:ring-white/25"
+            />
+          </div>
+        )}
+
+        {error && (
+          <p role="alert" className="rounded-lg border border-red-200 dark:border-red-900/60 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-sm text-red-700 dark:text-red-300">
+            {error}
+          </p>
+        )}
+
+        <button
+          type="submit"
+          disabled={submitting}
+          className="mt-1 w-full text-sm font-semibold px-6 py-2.5 rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 cursor-pointer hover:opacity-85 disabled:opacity-50 transition-opacity"
+        >
+          {submitting
+            ? (mode === 'signin' ? 'Signing in…' : 'Creating account…')
+            : (mode === 'signin' ? 'Sign In' : 'Sign Up')}
         </button>
-        <button type="button" onClick={() => setMode(mode === 'signin' ? 'signup' : 'signin')}
-          className="text-sm text-gray-500 hover:text-gray-700 cursor-pointer">
+
+        <button
+          type="button"
+          onClick={toggleMode}
+          disabled={submitting}
+          className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 disabled:opacity-50 cursor-pointer transition-colors"
+        >
           {mode === 'signin' ? "Don't have an account? Sign Up" : 'Already have an account? Sign In'}
         </button>
       </form>
