@@ -459,7 +459,7 @@ ammo.delete('/range-days/:id', async (c) => {
 // GET /ammo/range-days
 ammo.get('/range-days', async (c) => {
   const userId = getUserId(c)
-  const sessions = await ammoRepository.listRangeDaySessions(userId)
+  const sessions = await ammoRepository.listRangeDaySessionsWithSummary(userId)
   return c.json(sessions)
 })
 

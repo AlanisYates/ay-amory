@@ -7840,6 +7840,22 @@ function StagedHomeCard({ pack, hasActive, onStart, onReview }: {
   )
 }
 
+function SessionsPerWeekTooltip({ active, payload }: any) {
+  if (!active || !payload?.length) return null
+  const row = payload[0]?.payload
+  const sessions = Number(payload[0]?.value ?? 0)
+  return (
+    <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 shadow-md text-xs">
+      <p className="text-neutral-400 dark:text-neutral-500 mb-1">{row?.rangeLabel ?? ''}</p>
+      <div className="flex items-center gap-2 py-0.5">
+        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--chart-1)' }} />
+        <span className="text-neutral-600 dark:text-neutral-400">Sessions</span>
+        <span className="ml-auto pl-3 font-semibold tabular-nums text-neutral-900 dark:text-neutral-100">{sessions}</span>
+      </div>
+    </div>
+  )
+}
+
 // Combined activity card (openGym weight-card anatomy): headline stats,
 // streak, last session, 8-week bars and top calibers in one — a single
 // exit to the Range tab. Bars and streak come from the sessions list we
@@ -7863,7 +7879,7 @@ function RangeActivityCard({ pastCount, lifetimeFired, sessionDates, lastEnded, 
   const lastWhen = lastEnded?.endedAt ? new Date(lastEnded.endedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }) : null
 
   // Monday-start week buckets for the last 8 weeks (oldest → newest).
-  const { buckets, starts, streak, thisWeek } = useMemo(() => {
+  const { weekData, streak, thisWeek } = useMemo(() => {
     const day = 86400000
     const now = new Date(); now.setHours(0, 0, 0, 0)
     const monday = new Date(now); monday.setDate(now.getDate() - ((now.getDay() + 6) % 7))
@@ -7876,11 +7892,20 @@ function RangeActivityCard({ pastCount, lifetimeFired, sessionDates, lastEnded, 
       else if (i === counts.length - 1) continue
       else break
     }
-    return { buckets: counts, starts, streak, thisWeek: counts[counts.length - 1] }
+    const fmt = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+    const weekData = starts.map((s, i) => {
+      const startDate = new Date(s)
+      const endDate = new Date(s + 6 * day)
+      return {
+        label: `${startDate.getMonth() + 1}/${startDate.getDate()}`,
+        rangeLabel: `${fmt(startDate)} – ${fmt(endDate)}`,
+        sessions: counts[i],
+      }
+    })
+    return { weekData, streak, thisWeek: counts[counts.length - 1] }
   }, [sessionDates])
 
   if (pastCount === 0) return null
-  const maxBar = Math.max(...buckets, 1)
   return (
     <div className="rounded-2xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5">
       <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Range activity</p>
@@ -7894,37 +7919,17 @@ function RangeActivityCard({ pastCount, lifetimeFired, sessionDates, lastEnded, 
         </p>
       )}
       <div className="mt-4">
-        <div>
-          <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide mb-1.5">Sessions per week</p>
-          <div className="flex items-end gap-1.5 h-20" role="img" aria-label="Sessions per week, last 8 weeks">
-            {buckets.map((c, i) => {
-              const s = new Date(starts[i])
-              const e = new Date(starts[i] + 6 * 86400000)
-              const fmt = (d: Date) => d.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-              const edge = i === 0 ? 'left-0' : i === buckets.length - 1 ? 'right-0' : 'left-1/2 -translate-x-1/2'
-              return (
-                <div key={i} className="flex-1 h-full flex flex-col justify-end relative group">
-                  <span className={`pointer-events-none absolute bottom-full mb-1.5 hidden group-hover:block whitespace-nowrap rounded-md border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-2 py-1 text-[11px] text-neutral-600 dark:text-neutral-300 shadow-md z-10 ${edge}`}>
-                    {fmt(s)} – {fmt(e)} · <span className="font-semibold tabular-nums">{c} session{c !== 1 ? 's' : ''}</span>
-                  </span>
-                  <div className={`w-full rounded-sm ${c > 0 ? 'bg-blue-600 dark:bg-blue-500' : 'bg-neutral-200 dark:bg-neutral-700'}`}
-                    style={{ height: c > 0 ? `${Math.max(10, Math.round((c / maxBar) * 100))}%` : '4px' }} />
-                </div>
-              )
-            })}
-          </div>
-          <div className="flex gap-1.5 mt-1" aria-hidden="true">
-            {starts.map((s, i) => {
-              const d = new Date(s)
-              const label = `${d.getMonth() + 1}/${d.getDate()}`
-              const current = i === starts.length - 1
-              return (
-                <span key={i} className={`flex-1 text-center text-[10px] tabular-nums whitespace-nowrap ${current ? 'font-semibold text-neutral-700 dark:text-neutral-300' : 'text-neutral-400 dark:text-neutral-500'}`}>
-                  {label}
-                </span>
-              )
-            })}
-          </div>
+        <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide mb-1.5">Sessions per week</p>
+        <div className="h-[130px] w-full" role="img" aria-label="Sessions per week, last 8 weeks">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={weekData} margin={{ top: 8, right: 4, bottom: 0, left: -24 }} barCategoryGap="30%">
+              <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: 'var(--chart-tick)', fontSize: 11 }} />
+              <YAxis tickLine={false} axisLine={false} width={36} allowDecimals={false} tick={{ fill: 'var(--chart-tick)', fontSize: 11 }} />
+              <Tooltip content={<SessionsPerWeekTooltip />} cursor={{ fill: 'var(--chart-grid)', opacity: 0.35 }} />
+              <Bar dataKey="sessions" name="Sessions" fill="var(--chart-1)" radius={[3, 3, 0, 0]} maxBarSize={30} />
+            </BarChart>
+          </ResponsiveContainer>
         </div>
       </div>
       <div className="flex justify-end mt-3">
@@ -8081,11 +8086,22 @@ function InventoryDashboard({ inventory, weapons, totals, maintenance, activeSes
   )
 }
 
-function RangeDayDetailDrawer({ sessionId, onClose }: { sessionId: number; onClose: () => void }) {
+function formatSessionDuration(started: Date | null, ended: Date | null): string {
+  if (!started) return 'Not started'
+  if (!ended) return 'In progress'
+  const mins = Math.max(0, Math.round((ended.getTime() - started.getTime()) / 60000))
+  if (mins < 60) return `${mins}m`
+  const h = Math.floor(mins / 60)
+  const m = mins % 60
+  return m === 0 ? `${h}h` : `${h}h ${m}m`
+}
+
+function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: () => void }) {
   const [detail, setDetail] = useState<any>(null)
   const [txs, setTxs] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [ammoTypes, setAmmoTypes] = useState<AmmoType[]>([])
+  const [gearExpanded, setGearExpanded] = useState(false)
 
   useEffect(() => {
     let cancelled = false
@@ -8107,20 +8123,43 @@ function RangeDayDetailDrawer({ sessionId, onClose }: { sessionId: number; onClo
   const typeById = useMemo(() => new Map(ammoTypes.map(t => [t.id, t])), [ammoTypes])
 
   if (loading) return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white dark:bg-neutral-900 rounded-xl p-6">Loading session…</div>
+    <div>
+      <div className="flex items-center gap-3 mb-6">
+        <button
+          type="button"
+          onClick={onBack}
+          className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer transition-colors"
+        >
+          ← Range Days
+        </button>
+      </div>
+      <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-6 text-sm text-neutral-500 dark:text-neutral-400">
+        Loading session…
+      </div>
     </div>
   )
+
   if (!detail) return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white dark:bg-neutral-900 rounded-xl p-6">Not found <button onClick={onClose} className="ml-4 text-sm underline cursor-pointer">Close</button></div>
+    <div>
+      <div className="flex items-center gap-3 mb-6">
+        <button
+          type="button"
+          onClick={onBack}
+          className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer transition-colors"
+        >
+          ← Range Days
+        </button>
+      </div>
+      <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-6 text-sm text-neutral-500 dark:text-neutral-400">
+        Session not found.
+      </div>
     </div>
   )
 
   const started = detail.startedAt ? new Date(detail.startedAt) : null
   const ended = detail.endedAt ? new Date(detail.endedAt) : null
-  const mins = ended && started ? Math.round((ended.getTime() - started.getTime()) / 60000) : null
-  const duration = mins != null ? `${Math.floor(mins / 60)}h ${mins % 60}m` : started ? 'In progress' : 'Not started'
+  const duration = formatSessionDuration(started, ended)
+  const isActive = detail.startedAt != null && detail.endedAt == null
   const strings: any[] = detail.strings ?? []
   const totalFired = strings.reduce((s: number, x: any) => s + (x.rounds ?? 0), 0)
   const byWeapon = new Map<number, number>()
@@ -8129,126 +8168,322 @@ function RangeDayDetailDrawer({ sessionId, onClose }: { sessionId: number; onClo
     byWeapon.set(s.weaponId, (byWeapon.get(s.weaponId) ?? 0) + s.rounds)
     byAmmo.set(s.ammoTypeId, (byAmmo.get(s.ammoTypeId) ?? 0) + s.rounds)
   }
+  const weaponBreakdown = [...byWeapon.entries()].sort((a, b) => b[1] - a[1])
+  const ammoBreakdown = [...byAmmo.entries()].sort((a, b) => b[1] - a[1])
   const sessionCostCents = txs.filter((t: any) => t.rangeDaySessionId === sessionId && t.price != null).reduce((s: number, t: any) => s + t.price, 0)
   const acquired = txs.filter((t: any) => t.type === 'acquisition' && t.rangeDaySessionId === sessionId)
   const bag: any[] = detail.bag ?? []
 
+  const rangeGear: RangeDayGearPlan | null = detail.rangeGear ?? null
+  const gearMags = (rangeGear?.magazines ?? []).filter(m => m.quantity > 0)
+  const gearAccessories = rangeGear?.accessories ?? []
+  const gearEssentials = rangeGear?.essentials ?? []
+  const gearCount = gearMags.length + gearAccessories.length + gearEssentials.length
+  const weaponById = new Map<number, any>((detail.weapons ?? []).map((w: any) => [w.id, w]))
+
+  const hasNote = Boolean(detail.note && String(detail.note).trim())
+  const headline = hasNote
+    ? String(detail.note).trim()
+    : started
+      ? started.toLocaleDateString(undefined, { weekday: 'short', month: 'long', day: 'numeric', year: 'numeric' })
+      : 'Staged pack'
+  const dateSubtitle = started
+    ? `${started.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} · ${duration}`
+    : 'Clock starts on Start range day'
+
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 overflow-y-auto">
-      <div className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 max-w-2xl w-full my-8">
-        <div className="p-6">
-          <div className="flex items-start justify-between gap-3">
-            <div>
-              <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">{started ? started.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' }) : 'Staged pack'} · {duration}</h3>
-              <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">{started ? started.toLocaleString() : 'Clock starts on Start range day'}{ended ? ` → ${ended.toLocaleString()}` : ''}</p>
-              {detail.note && <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-2 italic">“{detail.note}”</p>}
-            </div>
-            <button onClick={onClose} className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 text-xl leading-none cursor-pointer">×</button>
+    <div>
+      {/* Back */}
+      <div className="flex items-center gap-3 mb-6">
+        <button
+          type="button"
+          onClick={onBack}
+          className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer transition-colors"
+        >
+          ← Range Days
+        </button>
+      </div>
+
+      {/* Overview card */}
+      <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-6 shadow-sm mb-6">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <h2 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100 break-words">{headline}</h2>
+            <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1 tabular-nums">{dateSubtitle}</p>
           </div>
+          <span className={`text-xs px-2.5 py-1 rounded-full font-medium shrink-0 ${
+            isActive
+              ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300'
+              : started
+                ? 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300'
+                : 'bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300'
+          }`}>
+            {isActive ? 'Active' : started ? 'Completed' : 'Staged'}
+          </span>
+        </div>
 
-          <div className="grid grid-cols-3 gap-3 mt-6">
-            <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 p-3 text-center">
-              <p className="text-2xl font-bold">{totalFired.toLocaleString()}</p>
-              <p className="text-xs text-neutral-400 dark:text-neutral-500">rds fired</p>
-            </div>
-            <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 p-3 text-center">
-              <p className="text-2xl font-bold">{detail.weapons?.length ?? 0}</p>
-              <p className="text-xs text-neutral-400 dark:text-neutral-500">weapons</p>
-            </div>
-            <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 p-3 text-center">
-              <p className="text-2xl font-bold">{sessionCostCents ? `$${(sessionCostCents / 100).toFixed(2)}` : '—'}</p>
-              <p className="text-xs text-neutral-400 dark:text-neutral-500">on-site cost</p>
-            </div>
+        <div className="grid grid-cols-3 gap-3 mt-5">
+          <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 px-3.5 py-3">
+            <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Rounds fired</p>
+            <p className="text-2xl font-bold tabular-nums mt-0.5 text-neutral-900 dark:text-neutral-100">{totalFired.toLocaleString()}</p>
           </div>
-
-          {byWeapon.size > 0 && (
-            <div className="mt-6">
-              <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Per weapon</p>
-              <div className="mt-2 flex flex-wrap gap-2">
-                {[...byWeapon.entries()].map(([wid, rds]) => {
-                  const w = detail.weapons?.find((x: any) => x.id === wid)
-                  return <span key={wid} className="text-xs px-2.5 py-1 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-full">{w?.name ?? `Weapon #${wid}`} — <span className="font-semibold">{rds}</span> rds</span>
-                })}
-              </div>
-            </div>
-          )}
-
-          {byAmmo.size > 0 && (
-            <div className="mt-4">
-              <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Per ammo</p>
-              <div className="mt-2 space-y-2">
-                {[...byAmmo.entries()].map(([aid, rds]) => {
-                  const t = typeById.get(aid)
-                  const avg = t ? null : null
-                  return (
-                    <div key={aid} className="flex justify-between items-center text-sm border border-neutral-100 dark:border-neutral-800 rounded-lg px-3 py-2">
-                      <span className="font-medium">{t?.name ?? `Type #${aid}`} <span className="text-neutral-400 dark:text-neutral-500 font-normal">· {t?.caliber ?? ''} · {rds} rds fired</span></span>
-                    </div>
-                  )
-                })}
-              </div>
-            </div>
-          )}
-
-          {acquired.length > 0 && (
-            <div className="mt-6">
-              <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Acquired on-site</p>
-              <div className="mt-2 space-y-1">
-                {acquired.map((tx: any) => {
-                  const entry = tx.entries?.find((e: any) => !e.isBalancing)
-                  const t = entry ? typeById.get(entry.ammoTypeId) : null
-                  const qty = entry ? Math.abs(entry.quantity) : 0
-                  const perRd = qty > 0 && tx.price != null ? (tx.price / qty / 100) : null
-                  return (
-                    <div key={tx.id} className="flex justify-between items-center text-sm border border-green-100 bg-green-50 rounded-lg px-3 py-2">
-                      <span>{t?.name ?? `Type #${entry?.ammoTypeId}`} +{qty} rds</span>
-                      <span className="tabular-nums font-medium">{tx.price != null ? `$${(tx.price / 100).toFixed(2)}` : '—'}{perRd != null ? <span className="text-neutral-500 dark:text-neutral-400 font-normal"> (${perRd.toFixed(2)}/rd)</span> : null}</span>
-                    </div>
-                  )
-                })}
-              </div>
-              <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-2">Price shown is total paid for that acquisition; per-round is price ÷ quantity. Avg $/round in Inventory is lifetime avg across all acquisitions where price was tracked.</p>
-            </div>
-          )}
-
-          <div className="mt-6">
-            <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Strings</p>
-            {strings.length === 0 ? (
-              <p className="text-sm text-neutral-400 dark:text-neutral-500 mt-2">No shots recorded.</p>
-            ) : (
-              <div className="mt-2 space-y-1 max-h-48 overflow-y-auto">
-                {strings.map((s: any) => {
-                  const w = detail.weapons?.find((x: any) => x.id === s.weaponId)
-                  const t = typeById.get(s.ammoTypeId)
-                  return <div key={s.id} className="flex justify-between text-sm border-b border-neutral-50 py-1"><span>{w?.name ?? `W#${s.weaponId}`} · {t?.name ?? `A#${s.ammoTypeId}`} — {s.rounds} rds {s.note ? `“${s.note}”` : ''}</span><span className="text-xs text-neutral-400 dark:text-neutral-500">{new Date(s.occurredAt).toLocaleTimeString()}</span></div>
-                })}
-              </div>
-            )}
+          <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 px-3.5 py-3">
+            <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Weapons</p>
+            <p className="text-2xl font-bold tabular-nums mt-0.5 text-neutral-900 dark:text-neutral-100">{detail.weapons?.length ?? 0}</p>
           </div>
-
-          {bag.length > 0 && (
-            <div className="mt-6">
-              <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">{detail.endedAt ? 'Returned to storage' : 'Bag at end'}</p>
-              <div className="mt-2 space-y-1">
-                {bag.map((b: any) => {
-                  const t = typeById.get(b.ammoTypeId)
-                  const fired = strings.filter((s: any) => s.ammoTypeId === b.ammoTypeId).reduce((acc: number, s: any) => acc + (s.rounds ?? 0), 0)
-                  const isEnded = !!detail.endedAt
-                  if (isEnded) {
-                    const returned = Math.max(0, b.taken + b.acquired - fired)
-                    return <div key={b.ammoTypeId} className="flex justify-between text-sm border border-neutral-100 dark:border-neutral-800 rounded-lg px-3 py-2"><span>{t?.name ?? `Type #${b.ammoTypeId}`}</span><span className="tabular-nums text-neutral-500 dark:text-neutral-400">{returned} returned{fired > 0 ? `, ${fired} fired` : ''} (took {b.taken}{b.acquired > 0 ? ` +${b.acquired} on-site` : ''})</span></div>
-                  }
-                  return <div key={b.ammoTypeId} className="flex justify-between text-sm border border-neutral-100 dark:border-neutral-800 rounded-lg px-3 py-2"><span>{t?.name ?? `Type #${b.ammoTypeId}`}</span><span className="tabular-nums text-neutral-500 dark:text-neutral-400">{b.inBag} in bag (took {b.taken}{b.acquired > 0 ? ` +${b.acquired} on-site` : ''}{fired > 0 ? `, ${fired} fired` : ''})</span></div>
-                })}
-              </div>
-            </div>
-          )}
-
-          <div className="flex gap-2 mt-6">
-            <button onClick={onClose} className="flex-1 px-3 py-2 bg-black text-white rounded-lg text-sm cursor-pointer">Close</button>
+          <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 px-3.5 py-3">
+            <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">On-site cost</p>
+            <p className="text-2xl font-bold tabular-nums mt-0.5 text-neutral-900 dark:text-neutral-100">{sessionCostCents ? `$${(sessionCostCents / 100).toFixed(2)}` : '—'}</p>
           </div>
         </div>
       </div>
+
+      {/* Rounds breakdown */}
+      {(weaponBreakdown.length > 0 || ammoBreakdown.length > 0) && (
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+          {weaponBreakdown.length > 0 && (
+            <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5 shadow-sm">
+              <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-3">Rounds by Weapon</p>
+              <div className="space-y-3">
+                {weaponBreakdown.map(([wid, rds], idx) => {
+                  const w = weaponById.get(wid)
+                  const pct = totalFired > 0 ? Math.round((rds / totalFired) * 100) : 0
+                  return (
+                    <div key={wid}>
+                      <div className="flex items-baseline justify-between gap-2 text-sm mb-1">
+                        <span className="font-medium text-neutral-900 dark:text-neutral-100 truncate">
+                          {w?.name ?? `Weapon #${wid}`}
+                          {w?.caliber ? <span className="text-xs text-neutral-400 dark:text-neutral-500 font-normal"> · {w.caliber}</span> : null}
+                        </span>
+                        <span className="text-xs font-semibold tabular-nums text-neutral-700 dark:text-neutral-300 shrink-0">
+                          {rds.toLocaleString()} rds <span className="text-neutral-400 dark:text-neutral-500 font-normal">({pct}%)</span>
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{
+                            width: `${Math.max(4, pct)}%`,
+                            backgroundColor: AMMO_COLORS[idx % AMMO_COLORS.length],
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+
+          {ammoBreakdown.length > 0 && (
+            <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5 shadow-sm">
+              <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-3">Rounds by Ammo Type</p>
+              <div className="space-y-3">
+                {ammoBreakdown.map(([aid, rds], idx) => {
+                  const t = typeById.get(aid)
+                  const pct = totalFired > 0 ? Math.round((rds / totalFired) * 100) : 0
+                  return (
+                    <div key={aid}>
+                      <div className="flex items-baseline justify-between gap-2 text-sm mb-1">
+                        <span className="font-medium text-neutral-900 dark:text-neutral-100 truncate">
+                          {t?.name ?? `Type #${aid}`}
+                          {t?.caliber ? <span className="text-xs text-neutral-400 dark:text-neutral-500 font-normal"> · {t.caliber}</span> : null}
+                        </span>
+                        <span className="text-xs font-semibold tabular-nums text-neutral-700 dark:text-neutral-300 shrink-0">
+                          {rds.toLocaleString()} rds <span className="text-neutral-400 dark:text-neutral-500 font-normal">({pct}%)</span>
+                        </span>
+                      </div>
+                      <div className="h-2 rounded-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden">
+                        <div
+                          className="h-full rounded-full transition-all"
+                          style={{
+                            width: `${Math.max(4, pct)}%`,
+                            backgroundColor: AMMO_COLORS[idx % AMMO_COLORS.length],
+                          }}
+                        />
+                      </div>
+                    </div>
+                  )
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Gear brought (collapsible) */}
+      {gearCount > 0 && (
+        <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm mb-6 overflow-hidden">
+          <button
+            type="button"
+            onClick={() => setGearExpanded(prev => !prev)}
+            className="w-full flex items-center justify-between gap-3 px-5 py-4 text-left hover:bg-neutral-50 dark:hover:bg-neutral-800/50 transition-colors cursor-pointer"
+          >
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Gear brought</span>
+              <span className="text-xs px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 tabular-nums font-medium">
+                {gearCount} item{gearCount !== 1 ? 's' : ''}
+              </span>
+            </div>
+            <span className="text-xs text-neutral-400 dark:text-neutral-500">{gearExpanded ? 'Hide ▴' : 'Show ▾'}</span>
+          </button>
+          {gearExpanded && (
+            <div className="px-5 pb-5 pt-1 border-t border-neutral-100 dark:border-neutral-800 space-y-4">
+              {gearMags.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-semibold text-neutral-400 dark:text-neutral-500 uppercase tracking-wide mb-2">Magazines</p>
+                  <div className="flex flex-wrap gap-2">
+                    {gearMags.map(m => {
+                      const w = weaponById.get(m.weaponId)
+                      return (
+                        <span
+                          key={`${m.weaponId}-${m.magazineId}`}
+                          className={`text-xs px-2.5 py-1 rounded-lg border ${
+                            m.packed
+                              ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                              : 'border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'
+                          }`}
+                        >
+                          {m.packed ? '✓ ' : ''}{w?.name ? `${w.name}: ` : ''}{m.label} × {m.quantity}
+                        </span>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+              {gearAccessories.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-semibold text-neutral-400 dark:text-neutral-500 uppercase tracking-wide mb-2">Accessories</p>
+                  <div className="flex flex-wrap gap-2">
+                    {gearAccessories.map(a => {
+                      const w = a.weaponId != null ? weaponById.get(a.weaponId) : null
+                      const checked = a.mounted || a.packed
+                      return (
+                        <span
+                          key={a.accessoryId}
+                          className={`text-xs px-2.5 py-1 rounded-lg border ${
+                            checked
+                              ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                              : 'border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'
+                          }`}
+                        >
+                          {checked ? '✓ ' : ''}{a.name}{w?.name ? ` (${w.name})` : ''}{a.mounted ? ' · mounted' : ''}
+                        </span>
+                      )
+                    })}
+                  </div>
+                </div>
+              )}
+              {gearEssentials.length > 0 && (
+                <div>
+                  <p className="text-[11px] font-semibold text-neutral-400 dark:text-neutral-500 uppercase tracking-wide mb-2">Essentials</p>
+                  <div className="flex flex-wrap gap-2">
+                    {gearEssentials.map(e => (
+                      <span
+                        key={e.id}
+                        className={`text-xs px-2.5 py-1 rounded-lg border ${
+                          e.packed
+                            ? 'border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300'
+                            : 'border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300'
+                        }`}
+                      >
+                        {e.packed ? '✓ ' : ''}{e.label}
+                      </span>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Acquired on-site */}
+      {acquired.length > 0 && (
+        <div className="mb-6">
+          <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">Acquired on-site</p>
+          <div className="space-y-1.5">
+            {acquired.map((tx: any) => {
+              const entry = tx.entries?.find((e: any) => !e.isBalancing)
+              const t = entry ? typeById.get(entry.ammoTypeId) : null
+              const qty = entry ? Math.abs(entry.quantity) : 0
+              const perRd = qty > 0 && tx.price != null ? (tx.price / qty / 100) : null
+              return (
+                <div key={tx.id} className="flex justify-between items-center text-sm border border-green-100 bg-green-50 dark:border-green-900/60 dark:bg-green-950/30 rounded-xl px-4 py-2.5">
+                  <span className="text-neutral-900 dark:text-neutral-100">{t?.name ?? `Type #${entry?.ammoTypeId}`} <span className="font-medium text-green-700 dark:text-green-400">+{qty.toLocaleString()} rds</span></span>
+                  <span className="tabular-nums font-medium text-neutral-900 dark:text-neutral-100">{tx.price != null ? `$${(tx.price / 100).toFixed(2)}` : '—'}{perRd != null ? <span className="text-neutral-500 dark:text-neutral-400 font-normal"> (${perRd.toFixed(2)}/rd)</span> : null}</span>
+                </div>
+              )
+            })}
+          </div>
+          <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-2">Price shown is total paid for that acquisition; per-round is price ÷ quantity. Avg $/round in Inventory is lifetime avg across all acquisitions where price was tracked.</p>
+        </div>
+      )}
+
+      {/* Strings */}
+      <div className="mb-6">
+        <div className="flex items-baseline justify-between mb-2">
+          <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Strings</p>
+          {strings.length > 0 && (
+            <span className="text-xs text-neutral-400 dark:text-neutral-500 tabular-nums">{strings.length} string{strings.length !== 1 ? 's' : ''}</span>
+          )}
+        </div>
+        {strings.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-neutral-200 dark:border-neutral-700 p-6 text-center">
+            <p className="text-sm text-neutral-400 dark:text-neutral-500">No shots recorded.</p>
+          </div>
+        ) : (
+          <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden shadow-sm divide-y divide-neutral-100 dark:divide-neutral-800">
+            {strings.map((s: any) => {
+              const w = weaponById.get(s.weaponId)
+              const t = typeById.get(s.ammoTypeId)
+              return (
+                <div key={s.id} className="flex items-center justify-between gap-3 px-4 py-3 text-sm">
+                  <div className="min-w-0">
+                    <p className="font-medium text-neutral-900 dark:text-neutral-100 truncate">
+                      {w?.name ?? `W#${s.weaponId}`} <span className="text-neutral-400 dark:text-neutral-500 font-normal">· {t?.name ?? `A#${s.ammoTypeId}`}</span>
+                    </p>
+                    {s.note && <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 italic">“{s.note}”</p>}
+                  </div>
+                  <div className="flex items-center gap-3 shrink-0">
+                    <span className="font-semibold tabular-nums text-neutral-900 dark:text-neutral-100">{s.rounds.toLocaleString()} rds</span>
+                    <span className="text-xs text-neutral-400 dark:text-neutral-500 tabular-nums">{new Date(s.occurredAt).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
+                  </div>
+                </div>
+              )
+            })}
+          </div>
+        )}
+      </div>
+
+      {/* Bag / Returned to storage */}
+      {bag.length > 0 && (
+        <div className="mb-6">
+          <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">{detail.endedAt ? 'Returned to storage' : 'Bag at end'}</p>
+          <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden shadow-sm divide-y divide-neutral-100 dark:divide-neutral-800">
+            {bag.map((b: any) => {
+              const t = typeById.get(b.ammoTypeId)
+              const fired = strings.filter((s: any) => s.ammoTypeId === b.ammoTypeId).reduce((acc: number, s: any) => acc + (s.rounds ?? 0), 0)
+              const isEnded = !!detail.endedAt
+              if (isEnded) {
+                const returned = Math.max(0, b.taken + b.acquired - fired)
+                return (
+                  <div key={b.ammoTypeId} className="flex flex-wrap justify-between gap-2 text-sm px-4 py-3">
+                    <span className="font-medium text-neutral-900 dark:text-neutral-100">{t?.name ?? `Type #${b.ammoTypeId}`}</span>
+                    <span className="tabular-nums text-neutral-500 dark:text-neutral-400">{returned.toLocaleString()} returned{fired > 0 ? `, ${fired.toLocaleString()} fired` : ''} (took {b.taken.toLocaleString()}{b.acquired > 0 ? ` +${b.acquired.toLocaleString()} on-site` : ''})</span>
+                  </div>
+                )
+              }
+              return (
+                <div key={b.ammoTypeId} className="flex flex-wrap justify-between gap-2 text-sm px-4 py-3">
+                  <span className="font-medium text-neutral-900 dark:text-neutral-100">{t?.name ?? `Type #${b.ammoTypeId}`}</span>
+                  <span className="tabular-nums text-neutral-500 dark:text-neutral-400">{b.inBag.toLocaleString()} in bag (took {b.taken.toLocaleString()}{b.acquired > 0 ? ` +${b.acquired.toLocaleString()} on-site` : ''}{fired > 0 ? `, ${fired.toLocaleString()} fired` : ''})</span>
+                </div>
+              )
+            })}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
@@ -8578,6 +8813,8 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
   const [actionError, setActionError] = useState('')
   const [ammoTypes, setAmmoTypes] = useState<AmmoType[]>([])
   const [stageDetail, setStageDetail] = useState<Record<number, any>>({})
+  const [searchQuery, setSearchQuery] = useState('')
+  const [weaponFilter, setWeaponFilter] = useState('')
 
   const load = () => {
     setLoading(true)
@@ -8622,10 +8859,57 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
     onEdit(packDetailToInit(id, await res.json()))
   }
 
-  const staged = sessions.filter((s: any) => s.startedAt == null)
-  const past = sessions.filter((s: any) => s.startedAt != null)
+  const staged = useMemo(() => sessions.filter((s: any) => s.startedAt == null), [sessions])
+  const past = useMemo(() => sessions.filter((s: any) => s.startedAt != null), [sessions])
 
-  if (viewingId != null) return <RangeDayDetailDrawer sessionId={viewingId} onClose={() => setViewingId(null)} />
+  const pastWeapons = useMemo(() => {
+    const map = new Map<number, { id: number; name: string; caliber: string }>()
+    for (const s of past) {
+      for (const w of (s.weapons ?? []) as { id: number; name: string; caliber: string }[]) {
+        if (!map.has(w.id)) map.set(w.id, w)
+      }
+    }
+    return [...map.values()].sort((a, b) => a.name.localeCompare(b.name))
+  }, [past])
+
+  const filteredPast = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase()
+    return past.filter((s: any) => {
+      const ws: { id: number; name: string; caliber: string }[] = s.weapons ?? []
+      if (weaponFilter && !ws.some(w => String(w.id) === weaponFilter)) return false
+      if (!q) return true
+      if (s.note && String(s.note).toLowerCase().includes(q)) return true
+      if (ws.some(w => w.name.toLowerCase().includes(q) || w.caliber.toLowerCase().includes(q))) return true
+      return false
+    })
+  }, [past, searchQuery, weaponFilter])
+
+  const groupedPast = useMemo(() => {
+    const groups: { key: string; label: string; totalRounds: number; sessions: any[] }[] = []
+    const byKey = new Map<string, { key: string; label: string; totalRounds: number; sessions: any[] }>()
+    for (const s of filteredPast) {
+      const d = new Date(s.startedAt)
+      const key = `${d.getFullYear()}-${d.getMonth()}`
+      let g = byKey.get(key)
+      if (!g) {
+        g = {
+          key,
+          label: d.toLocaleDateString(undefined, { month: 'long', year: 'numeric' }),
+          totalRounds: 0,
+          sessions: [],
+        }
+        byKey.set(key, g)
+        groups.push(g)
+      }
+      g.sessions.push(s)
+      g.totalRounds += Number(s.totalRounds ?? 0)
+    }
+    return groups
+  }, [filteredPast])
+
+  if (viewingId != null) return <RangeDayDetailView sessionId={viewingId} onBack={() => setViewingId(null)} />
+
+  const hasFilters = searchQuery.trim() !== '' || weaponFilter !== ''
 
   return (
     <div>
@@ -8725,38 +9009,138 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Past Range Days</h3>
         <div className="flex items-center gap-3">
-          <span className="text-xs text-neutral-400 dark:text-neutral-500">{past.length} session{past.length !== 1 ? 's' : ''}</span>
-          <button onClick={onPack} className="text-xs px-3 py-1.5 bg-black text-white rounded-lg cursor-pointer hover:opacity-80">+ Pack for later</button>
+          <span className="text-xs text-neutral-400 dark:text-neutral-500 tabular-nums">
+            {hasFilters ? `${filteredPast.length} of ${past.length}` : `${past.length} session${past.length !== 1 ? 's' : ''}`}
+          </span>
+          <button
+            onClick={onPack}
+            className="text-xs px-3 py-1.5 bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 rounded-lg font-medium cursor-pointer hover:opacity-80"
+          >
+            + Pack for later
+          </button>
         </div>
       </div>
+
+      {past.length > 0 && (
+        <div className="flex flex-col sm:flex-row gap-2 mb-5">
+          <input
+            type="search"
+            value={searchQuery}
+            onChange={e => setSearchQuery(e.target.value)}
+            placeholder="Search notes, weapons, or caliber…"
+            aria-label="Search past range days"
+            className="flex-1 px-3 py-2 text-sm rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none focus:border-neutral-400 dark:focus:border-neutral-500"
+          />
+          {pastWeapons.length > 0 && (
+            <select
+              value={weaponFilter}
+              onChange={e => setWeaponFilter(e.target.value)}
+              aria-label="Filter by weapon"
+              className="sm:w-52 px-3 py-2 text-sm rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 focus:outline-none focus:border-neutral-400 dark:focus:border-neutral-500"
+            >
+              <option value="">All weapons</option>
+              {pastWeapons.map(w => (
+                <option key={w.id} value={String(w.id)}>{w.name}</option>
+              ))}
+            </select>
+          )}
+        </div>
+      )}
+
       {loading ? (
         <p className="text-sm text-neutral-400 dark:text-neutral-500">Loading…</p>
       ) : staged.length === 0 && past.length === 0 ? (
         <div className="rounded-xl border border-dashed border-neutral-300 dark:border-neutral-600 p-10 text-center">
-          <p className="text-sm text-neutral-500 dark:text-neutral-400">No range days yet — start one from the dashboard header.</p>
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">No range days yet — start one from the Start button below, or pack one ahead of time.</p>
+        </div>
+      ) : past.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-neutral-300 dark:border-neutral-600 p-8 text-center">
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">No completed range days yet.</p>
+        </div>
+      ) : groupedPast.length === 0 ? (
+        <div className="rounded-xl border border-dashed border-neutral-300 dark:border-neutral-600 p-8 text-center">
+          <p className="text-sm text-neutral-500 dark:text-neutral-400">No range days match your filter.</p>
+          <button
+            type="button"
+            onClick={() => { setSearchQuery(''); setWeaponFilter('') }}
+            className="mt-2 text-xs text-neutral-600 dark:text-neutral-300 underline hover:text-neutral-900 dark:hover:text-neutral-100 cursor-pointer"
+          >
+            Clear filters
+          </button>
         </div>
       ) : (
-        <div className="space-y-3">
-          {past.map(s => {
-            const started = new Date(s.startedAt)
-            const ended = s.endedAt ? new Date(s.endedAt) : null
-            const mins = ended ? Math.round((ended.getTime() - started.getTime()) / 60000) : null
-            const duration = mins != null ? `${Math.floor(mins / 60)}h ${mins % 60}m` : 'In progress'
-            const isActive = s.startedAt != null && s.endedAt == null
-            return (
-              <button key={s.id} onClick={() => setViewingId(s.id)} className="w-full text-left rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 hover:border-neutral-400 hover:shadow-sm transition-all cursor-pointer">
-                <div className="flex items-start justify-between gap-3">
-                  <div>
-                    <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">{started.toLocaleDateString(undefined, { month: 'long', day: 'numeric', year: 'numeric' })} · {duration}</p>
-                    <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">{started.toLocaleString()}{ended ? ` → ${ended.toLocaleString()}` : ''}</p>
-                    {s.note && <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-2 italic">“{s.note}”</p>}
-                  </div>
-                  <span className={`text-xs px-2 py-0.5 rounded-full font-medium ${isActive ? 'bg-green-100 text-green-700' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'}`}>{isActive ? 'Active' : 'Completed'}</span>
-                </div>
-                <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-3">View details →</p>
-              </button>
-            )
-          })}
+        <div className="space-y-6">
+          {groupedPast.map(group => (
+            <div key={group.key}>
+              <div className="flex items-baseline justify-between mb-2.5 px-0.5">
+                <h4 className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">{group.label}</h4>
+                <span className="text-xs text-neutral-400 dark:text-neutral-500 tabular-nums">
+                  {group.sessions.length} session{group.sessions.length !== 1 ? 's' : ''} · {group.totalRounds.toLocaleString()} rds
+                </span>
+              </div>
+              <div className="space-y-2.5">
+                {group.sessions.map((s: any) => {
+                  const started = new Date(s.startedAt)
+                  const ended = s.endedAt ? new Date(s.endedAt) : null
+                  const duration = formatSessionDuration(started, ended)
+                  const isActive = s.startedAt != null && s.endedAt == null
+                  const hasNote = Boolean(s.note && String(s.note).trim())
+                  const headline = hasNote
+                    ? String(s.note).trim()
+                    : started.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' })
+                  const dateShort = started.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
+                  const sessionWeapons: { id: number; name: string; caliber: string }[] = s.weapons ?? []
+                  const totalRounds = Number(s.totalRounds ?? 0)
+                  const onSiteSpendCents = Number(s.onSiteSpendCents ?? 0)
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setViewingId(s.id)}
+                      className="w-full text-left rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-4 py-3.5 hover:border-neutral-400 dark:hover:border-neutral-500 hover:shadow-sm transition-all cursor-pointer flex items-center justify-between gap-4"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 truncate">{headline}</p>
+                        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 tabular-nums">{dateShort} · {duration}</p>
+                        {(sessionWeapons.length > 0 || onSiteSpendCents > 0) && (
+                          <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                            {sessionWeapons.map(w => (
+                              <span
+                                key={w.id}
+                                className="text-[11px] px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 font-medium"
+                              >
+                                {w.name}
+                              </span>
+                            ))}
+                            {onSiteSpendCents > 0 && (
+                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-900/60 tabular-nums font-medium">
+                                ${(onSiteSpendCents / 100).toFixed(2)} on-site
+                              </span>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                      <div className="flex items-center gap-3 shrink-0">
+                        <div className="text-right">
+                          <p className="text-base font-bold text-neutral-900 dark:text-neutral-100 tabular-nums leading-tight">
+                            {totalRounds.toLocaleString()} <span className="text-xs font-medium text-neutral-500 dark:text-neutral-400">rds</span>
+                          </p>
+                          <span className={`inline-block mt-1 text-[11px] px-2 py-0.5 rounded-full font-medium ${
+                            isActive
+                              ? 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300'
+                              : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'
+                          }`}>
+                            {isActive ? 'Active' : 'Completed'}
+                          </span>
+                        </div>
+                        <span className="text-neutral-300 dark:text-neutral-600 text-lg leading-none" aria-hidden="true">›</span>
+                      </div>
+                    </button>
+                  )
+                })}
+              </div>
+            </div>
+          ))}
         </div>
       )}
     </div>

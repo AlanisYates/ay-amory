@@ -152,6 +152,12 @@ vi.mock('./ammo-repository', () => ({
       _sessions.filter(s => s.userId === userId)
     ),
 
+    listRangeDaySessionsWithSummary: vi.fn(async (userId: number) =>
+      _sessions
+        .filter(s => s.userId === userId)
+        .map(s => ({ ...s, totalRounds: 0, stringCount: 0, weapons: [], onSiteSpendCents: 0 }))
+    ),
+
     endRangeDaySession: vi.fn(async (id: number) => {
       const idx = _sessions.findIndex(s => s.id === id)
       if (idx !== -1) _sessions[idx] = { ..._sessions[idx], endedAt: new Date() }
