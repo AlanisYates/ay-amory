@@ -619,6 +619,21 @@ function GunTooltip({ active, payload, label }: any) {
   )
 }
 
+function ActivityTooltip({ active, payload, label }: any) {
+  if (!active || !payload?.length) return null
+  const rounds = Number(payload[0]?.value ?? 0)
+  return (
+    <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 shadow-md text-xs">
+      <p className="text-neutral-400 dark:text-neutral-500 mb-1">Wk of {label}</p>
+      <div className="flex items-center gap-2 py-0.5">
+        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--chart-1)' }} />
+        <span className="text-neutral-600 dark:text-neutral-400">Rounds</span>
+        <span className="ml-auto pl-3 font-semibold tabular-nums text-neutral-900 dark:text-neutral-100">{rounds.toLocaleString()}</span>
+      </div>
+    </div>
+  )
+}
+
 
 function HistoryRow({ date, chip, title, subtitle, right, expanded, onToggle, children }: {
   date: string
@@ -6583,7 +6598,6 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
 
   const byAmmoType: any[] = history?.byAmmoType ?? []
 
-  const weekMax = Math.max(1, ...weeks.map(w => w.rounds))
   const activityTotal = weeks.reduce((s, w) => s + w.rounds, 0)
 
 
@@ -6727,9 +6741,22 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
       {!editing && (
       <div className="min-w-0 flex flex-col gap-4 h-full">
             {/* Ammo through this gun */}
-            {byAmmoType.length > 0 && (
-              <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-6 shadow-sm flex-1">
-                <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">Ammo</p>
+            <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-6 shadow-sm flex-1">
+              <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">Ammo</p>
+              {byAmmoType.length === 0 ? (
+                <div className="flex flex-col items-center justify-center py-2">
+                  <div className="relative w-full max-w-[180px] mx-auto flex items-center justify-center">
+                    <svg viewBox="0 0 120 120" className="w-full h-[180px]" aria-hidden="true">
+                      <circle cx="60" cy="60" r="46" fill="none" stroke="var(--chart-grid)" strokeWidth="14" />
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+                      <span className="text-2xl font-bold tabular-nums text-neutral-900 dark:text-neutral-100">0</span>
+                      <span className="text-[11px] text-neutral-500 dark:text-neutral-400">rds fired</span>
+                    </div>
+                  </div>
+                  <p className="text-xs text-neutral-500 dark:text-neutral-400 text-center mt-3 max-w-[200px]">Ammo breakdown appears after your first range day</p>
+                </div>
+              ) : (
 <div className="flex flex-col gap-2">
                   <div className="relative mx-auto w-full max-w-[220px]">
                     <ResponsiveContainer width="100%" height={180}>
@@ -6760,8 +6787,8 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
                     })}
                   </div>
                 </div>
-              </div>
-            )}
+              )}
+            </div>
       </div>
       )}
       </div>
@@ -6924,12 +6951,18 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
           <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Activity</p>
           <p className="text-xs text-neutral-400 dark:text-neutral-500 tabular-nums">{activityTotal.toLocaleString()} rds / 12 wks</p>
         </div>
-        <div className="flex items-end gap-1.5 h-20">
-          {weeks.map(w => (
-            <div key={w.key} title={`Wk of ${w.label} · ${w.rounds.toLocaleString()} rds`} className="flex-1 flex flex-col justify-end h-full">
-              <div className={`${w.rounds > 0 ? 'bg-neutral-900 dark:bg-neutral-100' : 'bg-neutral-200 dark:bg-neutral-700'} rounded-sm w-full`} style={{ height: `${w.rounds > 0 ? Math.max(8, (w.rounds / weekMax) * 100) : 6}%` }} />
-            </div>
-          ))}
+        <div className="h-[140px] w-full">
+          <ResponsiveContainer width="100%" height="100%">
+            <BarChart data={weeks} margin={{ top: 8, right: 4, bottom: 0, left: -18 }} barCategoryGap="30%">
+              <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
+              <XAxis dataKey="label" tickLine={false} axisLine={false} minTickGap={20} tick={{ fill: 'var(--chart-tick)', fontSize: 11 }} />
+              <YAxis tickLine={false} axisLine={false} width={40} allowDecimals={false}
+                tick={{ fill: 'var(--chart-tick)', fontSize: 11 }}
+                tickFormatter={(v: number) => v >= 1000 ? `${(v / 1000).toFixed(v % 1000 === 0 ? 0 : 1)}k` : `${v}`} />
+              <Tooltip content={<ActivityTooltip />} cursor={{ fill: 'var(--chart-grid)', opacity: 0.35 }} />
+              <Bar dataKey="rounds" name="Rounds" fill="var(--chart-1)" radius={[3, 3, 0, 0]} maxBarSize={30} />
+            </BarChart>
+          </ResponsiveContainer>
         </div>
       </div>
 
