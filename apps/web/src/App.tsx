@@ -1085,9 +1085,9 @@ function AdjustForm({ ammoTypes, onSuccess, onClose }: {
   )
 }
 
-function NewTypeForm({ onSuccess, onClose }: { onSuccess: () => void; onClose: () => void }) {
+function NewTypeForm({ onSuccess, onClose, initialCaliber }: { onSuccess: () => void; onClose: () => void; initialCaliber?: string }) {
   const [name, setName] = useState('')
-  const [caliber, setCaliber] = useState('')
+  const [caliber, setCaliber] = useState(initialCaliber ?? '')
   const [grain, setGrain] = useState('')
   const [brand, setBrand] = useState('')
   const [description, setDescription] = useState('')
@@ -3667,6 +3667,105 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
 type EntryRow = { id: number; ammoTypeId: number; quantity: number; location: string; isBalancing: boolean; weaponId?: number | null }
 type TxWithEntries = Omit<Transaction, 'entries'> & { entries: EntryRow[] }
 
+// ── Ammo transaction history ──────────────────────────────────────────────
+// Shared modern list used by both the caliber and ammo-type detail pages:
+// a single divide-y card (no horizontal scroll), HistoryRow rows for
+// standalone transactions, and collapsible range-day session rows.
+
+function AmmoNet({ net }: { net: number }) {
+  if (net === 0) return <span className="text-neutral-400 dark:text-neutral-500 text-sm">—</span>
+  return (
+    <span className={`font-semibold tabular-nums ${net > 0 ? 'text-green-700 dark:text-green-500' : 'text-red-600 dark:text-red-400'}`}>
+      {net > 0 ? `+${net.toLocaleString()}` : net.toLocaleString()}
+    </span>
+  )
+}
+
+function AmmoHistorySubtitle({ parts }: { parts: React.ReactNode[] }) {
+  const shown = parts.filter(p => p != null && p !== '')
+  if (shown.length === 0) return null
+  return (
+    <span>
+      {shown.map((p, i) => <span key={i}>{i > 0 ? ' · ' : ''}{p}</span>)}
+    </span>
+  )
+}
+
+function AmmoHistoryList({ blocks, expandedIds, onToggle, sessionMeta, labelForTx }: {
+  blocks: HistoryBlock[]
+  expandedIds: number[]
+  onToggle: (sessionId: number) => void
+  sessionMeta: (txs: HistoryRow[]) => { note: string; oldest: string; balance: number }
+  labelForTx: (tx: TxWithEntries) => { title: React.ReactNode; subtitle?: React.ReactNode }
+}) {
+  const fmtDate = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+  const fmtTime = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })
+  const priceNode = (tx: TxWithEntries, net: number) => tx.price != null
+    ? <span className="tabular-nums">${(tx.price / 100).toFixed(2)}{net > 0 ? ` · $${(tx.price / net / 100).toFixed(2)}/rd` : ''}</span>
+    : null
+  const rightNode = (net: number, balance: number) => (
+    <span className="flex flex-col items-end leading-tight">
+      <AmmoNet net={net} />
+      <span className="text-[10px] font-normal tabular-nums text-neutral-400 dark:text-neutral-500">{balance.toLocaleString()} rds</span>
+    </span>
+  )
+  return (
+    <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm divide-y divide-neutral-100 dark:divide-neutral-800 overflow-hidden">
+      {blocks.map(block => {
+        if (block.kind === 'single') {
+          const label = labelForTx(block.tx)
+          return (
+            <HistoryRow
+              key={block.tx.id}
+              date={fmtDate(block.tx.occurredAt)}
+              chip={<TxChip type={block.tx.type} />}
+              title={label.title}
+              subtitle={<AmmoHistorySubtitle parts={[label.subtitle, priceNode(block.tx, block.net)]} />}
+              right={rightNode(block.net, block.runningBalance)}
+            />
+          )
+        }
+        const meta = sessionMeta(block.txs)
+        const expanded = expandedIds.includes(block.sessionId)
+        const inner = block.txs.filter(r => !MECHANICAL_TX_TYPES.has(r.tx.type))
+        return (
+          <HistoryRow
+            key={`session-${block.sessionId}`}
+            date={fmtDate(meta.oldest)}
+            chip={<span className="text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap bg-purple-100 text-purple-800 dark:bg-purple-900/40 dark:text-purple-200">Range day</span>}
+            title={meta.note}
+            subtitle={`${block.txs.length} events`}
+            right={rightNode(block.net, meta.balance)}
+            expanded={expanded}
+            onToggle={() => onToggle(block.sessionId)}
+          >
+            {inner.length === 0 ? (
+              <p className="text-xs text-neutral-400 dark:text-neutral-500">No round changes recorded.</p>
+            ) : (
+              <div className="space-y-1.5">
+                {inner.map(r => {
+                  const label = labelForTx(r.tx)
+                  return (
+                    <div key={r.tx.id} className="flex items-center gap-2 text-sm">
+                      <span className="w-14 shrink-0 text-[11px] tabular-nums text-neutral-400 dark:text-neutral-500">{fmtTime(r.tx.occurredAt)}</span>
+                      <TxChip type={r.tx.type} />
+                      <span className="min-w-0 truncate text-neutral-600 dark:text-neutral-400">
+                        <span className="font-medium text-neutral-700 dark:text-neutral-300">{label.title}</span>
+                        {label.subtitle ? <span> · {label.subtitle}</span> : null}
+                      </span>
+                      <span className="ml-auto shrink-0 pl-2"><AmmoNet net={r.net} /></span>
+                    </div>
+                  )
+                })}
+              </div>
+            )}
+          </HistoryRow>
+        )
+      })}
+    </div>
+  )
+}
+
 function AmmoTypeDetailView({ item, onBack, refreshKey = 0, onWeaponClick, onChanged }: { item: InventoryItem; onBack: () => void; refreshKey?: number; onWeaponClick?: (weaponId: number) => void; onChanged?: () => void }) {
   const [transactions, setTransactions] = useState<TxWithEntries[]>([])
   const [weapons, setWeapons] = useState<Weapon[]>([])
@@ -3802,98 +3901,6 @@ function AmmoTypeDetailView({ item, onBack, refreshKey = 0, onWeaponClick, onCha
     return { note, oldest, balance: txs[0].runningBalance }
   }
 
-  const renderTxRow = ({ tx, net, runningBalance }: HistoryRow) => {
-    const shotW = shotWeaponName(tx)
-    return (
-      <tr key={tx.id} className="border-b border-neutral-50 last:border-0 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors">
-        <td className="px-3 sm:px-4 py-3 text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
-          {new Date(tx.occurredAt).toLocaleDateString(undefined, {
-            month: 'short', day: 'numeric', year: 'numeric',
-          })}
-        </td>
-        <td className="px-3 sm:px-4 py-3 whitespace-nowrap">
-          <TxChip type={tx.type} />
-        </td>
-        <td className="px-3 sm:px-4 py-3 text-neutral-600 dark:text-neutral-400 max-w-[200px] truncate">
-          {shotW
-            ? <span>{shotW}{tx.note ? <span className="text-neutral-400 dark:text-neutral-500"> · {tx.note}</span> : null}</span>
-            : (tx.note ?? <span className="text-neutral-300">—</span>)}
-        </td>
-        <td className="px-3 sm:px-4 py-3 text-right tabular-nums whitespace-nowrap">
-          {tx.price != null ? (
-            <span className="text-neutral-700 dark:text-neutral-300">
-              ${(tx.price / 100).toFixed(2)}
-              {net > 0 && <span className="text-neutral-400 dark:text-neutral-500 text-xs ml-1">(${(tx.price / net / 100).toFixed(2)}/rd)</span>}
-            </span>
-          ) : (
-            <span className="text-neutral-300">—</span>
-          )}
-        </td>
-        <td className="px-3 sm:px-4 py-3 text-right">
-          {netLabel(net, tx)}
-        </td>
-        <td className="px-3 sm:px-4 py-3 text-right font-medium tabular-nums text-neutral-700 dark:text-neutral-300">
-          {runningBalance.toLocaleString()}
-        </td>
-      </tr>
-    )
-  }
-
-  const renderSessionNet = (net: number) => net === 0
-    ? <span className="text-neutral-400 dark:text-neutral-500 text-sm">—</span>
-    : (
-      <span className={`font-semibold tabular-nums ${net > 0 ? 'text-green-700' : 'text-red-600'}`}>
-        {net > 0 ? `+${net.toLocaleString()}` : net.toLocaleString()}
-      </span>
-    )
-
-  // Depletion ledger prototype: start (in) → shots (out) → end (back/gone).
-  const renderSessionLedger = (sessionId: number, txs: HistoryRow[]) => {
-    const chronological = [...txs].reverse()
-    const tookIn = chronological
-      .filter(r => r.tx.type === 'range_day_start')
-      .flatMap(r => r.tx.entries)
-      .filter(e => !e.isBalancing && e.ammoTypeId === item.id && e.location === 'bag' && e.quantity > 0)
-      .reduce((s, e) => s + e.quantity, 0)
-    const shots = chronological.flatMap(r => r.tx.type === 'range_day_shot'
-      ? [{ at: r.tx.occurredAt, rounds: r.tx.entries.filter(e => !e.isBalancing && e.ammoTypeId === item.id && e.quantity < 0).reduce((s, e) => s - e.quantity, 0), weapon: shotWeaponName(r.tx), note: r.tx.note }]
-      : [])
-    const returned = chronological
-      .filter(r => r.tx.type === 'range_day_end')
-      .flatMap(r => r.tx.entries)
-      .filter(e => !e.isBalancing && e.ammoTypeId === item.id && e.location === 'storage' && e.quantity > 0)
-      .reduce((s, e) => s + e.quantity, 0)
-    return (
-      <tr key={`ledger-${sessionId}`}>
-        <td colSpan={6} className="px-3 sm:px-4 py-3 bg-neutral-50/60 dark:bg-neutral-800/40">
-          <div className="flex items-center gap-2 text-sm">
-            <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-purple-100 text-purple-800">IN</span>
-            <span className="text-neutral-600 dark:text-neutral-400">took {tookIn.toLocaleString()} to bag</span>
-            <span className="ml-auto font-semibold tabular-nums text-green-700">+{tookIn.toLocaleString()}</span>
-          </div>
-          <div className="mt-2 ml-1 border-l-2 border-neutral-200 dark:border-neutral-700 pl-3">
-            <div className="space-y-1">
-              {shots.map((s, i) => (
-                <div key={i} className="flex items-center gap-2 text-sm">
-                  <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-red-100 text-red-800">OUT</span>
-                  <span className="text-neutral-600 dark:text-neutral-400 truncate">
-                    {s.rounds.toLocaleString()} rds{s.weapon ? ` · ${s.weapon}` : ''}{s.note ? ` · ${s.note}` : ''}
-                    <span className="text-neutral-400 dark:text-neutral-500"> · {new Date(s.at).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</span>
-                  </span>
-                  <span className="ml-auto font-semibold tabular-nums text-red-600">−{s.rounds.toLocaleString()}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-          <div className="flex items-center gap-2 text-sm mt-2">
-            <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-indigo-100 text-indigo-800">BACK</span>
-            <span className="text-neutral-600 dark:text-neutral-400">returned {returned.toLocaleString()} · gone {(tookIn - returned).toLocaleString()}</span>
-            <span className="ml-auto font-semibold tabular-nums text-neutral-700 dark:text-neutral-300">{(tookIn - returned) <= 0 ? '±0' : `−${(tookIn - returned).toLocaleString()}`}</span>
-          </div>
-        </td>
-      </tr>
-    )
-  }
   const avgPrice = useMemo(() => {
     let totalCents = 0
     let totalRounds = 0
@@ -3990,24 +3997,6 @@ function AmmoTypeDetailView({ item, onBack, refreshKey = 0, onWeaponClick, onCha
     }
     return sum
   }, [transactions, item.id])
-
-  function netLabel(net: number, tx: TxWithEntries): React.ReactNode {
-    if (net === 0) {
-      // range_day_start moves rounds between locations — show how many moved
-      if (tx.type === 'range_day_start') {
-        const bagEntry = tx.entries
-          .find(e => e.location === 'bag' && !e.isBalancing && e.ammoTypeId === item.id)
-        const took = bagEntry ? Math.abs(bagEntry.quantity) : 0
-        return <span className="text-neutral-400 dark:text-neutral-500 text-sm italic">moved {took} to bag</span>
-      }
-      return <span className="text-neutral-400 dark:text-neutral-500 text-sm">—</span>
-    }
-    return (
-      <span className={`font-semibold tabular-nums ${net > 0 ? 'text-green-700' : 'text-red-600'}`}>
-        {net > 0 ? `+${net.toLocaleString()}` : net.toLocaleString()}
-      </span>
-    )
-  }
 
   return (
     <div>
@@ -4155,59 +4144,13 @@ function AmmoTypeDetailView({ item, onBack, refreshKey = 0, onWeaponClick, onCha
         <p className="text-neutral-400 dark:text-neutral-500 text-sm">No matching events for this filter.</p>
       )}
       {!loading && visibleBlocks.length > 0 && (
-        <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-auto shadow-sm max-h-[70vh]">
-          <table className="w-full text-sm min-w-[640px]">
-            <thead className="sticky top-0 bg-white dark:bg-neutral-900 z-[1]">
-              <tr className="border-b border-neutral-100 dark:border-neutral-800 text-left text-xs text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">
-                <th className="px-3 sm:px-4 py-3">Date</th>
-                <th className="px-3 sm:px-4 py-3">Type</th>
-                <th className="px-3 sm:px-4 py-3">Note</th>
-                <th className="px-3 sm:px-4 py-3 text-right">Price paid</th>
-                <th className="px-3 sm:px-4 py-3 text-right">Change</th>
-                <th className="px-3 sm:px-4 py-3 text-right">Balance</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleBlocks.flatMap(block => block.kind === 'single' ? (
-                [renderTxRow(block)]
-              ) : (() => {
-                const meta = sessionMeta(block.txs)
-                const expanded = expandedIds.includes(block.sessionId)
-                return [
-                  (
-                    <tr key={`session-${block.sessionId}`} onClick={() => toggleSession(block.sessionId)}
-                      className="border-b border-neutral-100 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-800/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer transition-colors">
-                      <td className="px-3 sm:px-4 py-3 text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
-                        {new Date(meta.oldest).toLocaleDateString(undefined, {
-                          month: 'short', day: 'numeric', year: 'numeric',
-                        })}
-                      </td>
-                      <td className="px-3 sm:px-4 py-3 whitespace-nowrap">
-                        <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-purple-100 text-purple-800">
-                          Range day
-                        </span>
-                      </td>
-                      <td className="px-3 sm:px-4 py-3 text-neutral-600 dark:text-neutral-400 max-w-[200px] truncate">
-                        {meta.note} <span className="text-neutral-400 dark:text-neutral-500">· {block.txs.length} events</span>
-                      </td>
-                      <td className="px-3 sm:px-4 py-3 text-right tabular-nums whitespace-nowrap">
-                        <span className="text-neutral-300">—</span>
-                      </td>
-                      <td className="px-3 sm:px-4 py-3 text-right">
-                        {renderSessionNet(block.net)}
-                      </td>
-                      <td className="px-3 sm:px-4 py-3 text-right font-medium tabular-nums text-neutral-700 dark:text-neutral-300 whitespace-nowrap">
-                        {meta.balance.toLocaleString()}
-                        <span className="ml-2 text-xs text-neutral-400 dark:text-neutral-500">{expanded ? '▲' : '▼'}</span>
-                      </td>
-                    </tr>
-                  ),
-                  ...(expanded ? [renderSessionLedger(block.sessionId, block.txs)] : []),
-                ]
-              })())}
-            </tbody>
-          </table>
-        </div>
+        <AmmoHistoryList
+          blocks={visibleBlocks}
+          expandedIds={expandedIds}
+          onToggle={toggleSession}
+          sessionMeta={sessionMeta}
+          labelForTx={tx => ({ title: shotWeaponName(tx) ?? item.name, subtitle: tx.note ?? undefined })}
+        />
       )}
     </div>
   )
@@ -4220,6 +4163,7 @@ function CaliberDetailView({ group, refreshKey = 0, onBack, onWeaponClick, onCha
   const [loading, setLoading] = useState(true)
   const [expandedSessions, setExpandedSessions] = useState<number[] | null>(null)
   const [historyFilter, setHistoryFilter] = useState<NetClass | 'all'>('all')
+  const [showAddType, setShowAddType] = useState(false)
 
   const typeIds = useMemo(() => new Set(group.items.map(i => i.id)), [group])
 
@@ -4258,6 +4202,27 @@ function CaliberDetailView({ group, refreshKey = 0, onBack, onWeaponClick, onCha
       return { tx, net, runningBalance: running }
     }).reverse()
   }, [txMap, typeIds])
+
+  // Caliber-level weighted average cost per round: sum the price of every
+  // priced acquisition on this caliber and divide by the positive net rounds
+  // gained across all of its ammo types (same logic as AmmoTypeDetailView).
+  const caliberAvg = useMemo(() => {
+    let totalCents = 0
+    let totalRounds = 0
+    for (const tx of txMap.values()) {
+      if (tx.price == null) continue
+      const net = tx.entries.filter(e => !e.isBalancing && typeIds.has(e.ammoTypeId)).reduce((s, e) => s + e.quantity, 0)
+      if (net > 0) { totalCents += tx.price; totalRounds += net }
+    }
+    if (totalRounds === 0) return null
+    return { perRound: totalCents / totalRounds / 100, totalCents, totalRounds }
+  }, [txMap, typeIds])
+
+  const typeNameById = useMemo(() => {
+    const m = new Map<number, string>()
+    for (const item of group.items) m.set(item.id, item.name)
+    return m
+  }, [group.items])
 
   const blocks = useHistoryBlocks(rows)
 
@@ -4325,43 +4290,6 @@ function CaliberDetailView({ group, refreshKey = 0, onBack, onWeaponClick, onCha
     }
   }, [txMap, group.items])
 
-  const renderCaliberRow = ({ tx, net, runningBalance }: HistoryRow) => (
-    <tr key={tx.id} className="border-b border-neutral-50 last:border-0 hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors">
-      <td className="px-3 sm:px-4 py-3 text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
-        {new Date(tx.occurredAt).toLocaleDateString(undefined, {
-          month: 'short', day: 'numeric', year: 'numeric',
-        })}
-      </td>
-      <td className="px-3 sm:px-4 py-3 whitespace-nowrap">
-        <TxChip type={tx.type} />
-      </td>
-      <td className="px-3 sm:px-4 py-3 text-neutral-600 dark:text-neutral-400 max-w-[200px] truncate">
-        {tx.note ?? <span className="text-neutral-300">—</span>}
-      </td>
-      <td className="px-3 sm:px-4 py-3 text-right">
-        {net === 0
-          ? <span className="text-neutral-400 dark:text-neutral-500 text-sm">—</span>
-          : (
-            <span className={`font-semibold tabular-nums ${net > 0 ? 'text-green-700' : 'text-red-600'}`}>
-              {net > 0 ? `+${net.toLocaleString()}` : net.toLocaleString()}
-            </span>
-          )
-        }
-      </td>
-      <td className="px-3 sm:px-4 py-3 text-right font-medium tabular-nums text-neutral-700 dark:text-neutral-300">
-        {runningBalance.toLocaleString()}
-      </td>
-    </tr>
-  )
-
-  const renderCaliberSessionNet = (net: number) => net === 0
-    ? <span className="text-neutral-400 dark:text-neutral-500 text-sm">—</span>
-    : (
-      <span className={`font-semibold tabular-nums ${net > 0 ? 'text-green-700' : 'text-red-600'}`}>
-        {net > 0 ? `+${net.toLocaleString()}` : net.toLocaleString()}
-      </span>
-    )
-
   if (viewingItemId != null) {
     const liveItem = group.items.find(i => i.id === viewingItemId) ?? null
     if (liveItem) {
@@ -4389,6 +4317,12 @@ function CaliberDetailView({ group, refreshKey = 0, onBack, onWeaponClick, onCha
             <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1">
               {group.items.length} ammo type{group.items.length !== 1 ? 's' : ''}
             </p>
+            {caliberAvg && (
+              <p className="text-sm text-neutral-600 dark:text-neutral-300 mt-1.5">
+                <span className="font-semibold tabular-nums text-neutral-900 dark:text-neutral-100">${caliberAvg.perRound.toFixed(2)}/rd</span>
+                <span className="text-neutral-400 dark:text-neutral-500"> avg · across {caliberAvg.totalRounds.toLocaleString()} priced rds</span>
+              </p>
+            )}
           </div>
           <div className="text-right">
             <p className={`text-4xl font-bold ${balanceColor(group.totalBalance)}`}>
@@ -4437,7 +4371,15 @@ function CaliberDetailView({ group, refreshKey = 0, onBack, onWeaponClick, onCha
       )}
 
       {/* Per-type breakdown */}
-      <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-3">Ammo types</p>
+      <div className="flex items-center justify-between mb-3">
+        <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Ammo types</p>
+        <button
+          onClick={() => setShowAddType(true)}
+          className="text-xs px-3 py-1.5 bg-black text-white rounded-lg cursor-pointer hover:opacity-80 transition-opacity"
+        >
+          + Add Type
+        </button>
+      </div>
       <div className="grid grid-cols-2 md:grid-cols-3 gap-3 mb-8">
         {group.items.map(item => (
           <button
@@ -4457,6 +4399,22 @@ function CaliberDetailView({ group, refreshKey = 0, onBack, onWeaponClick, onCha
         ))}
       </div>
 
+      {showAddType && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setShowAddType(false)}>
+          <div className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-xl p-6 max-w-sm w-full" onClick={e => e.stopPropagation()}>
+            <div className="flex items-center justify-between mb-4">
+              <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Add {group.caliber} type</h3>
+              <button onClick={() => setShowAddType(false)} className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 text-xl leading-none cursor-pointer" aria-label="Close">&times;</button>
+            </div>
+            <NewTypeForm
+              initialCaliber={group.caliber}
+              onSuccess={() => { setShowAddType(false); onChanged?.() }}
+              onClose={() => setShowAddType(false)}
+            />
+          </div>
+        </div>
+      )}
+
       {/* Merged transaction history */}
       <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-3">
         Transaction History
@@ -4475,55 +4433,17 @@ function CaliberDetailView({ group, refreshKey = 0, onBack, onWeaponClick, onCha
         <p className="text-neutral-400 dark:text-neutral-500 text-sm">No matching events for this filter.</p>
       )}
       {!loading && visibleBlocks.length > 0 && (
-        <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-auto shadow-sm max-h-[70vh]">
-          <table className="w-full text-sm min-w-[560px]">
-            <thead className="sticky top-0 bg-white dark:bg-neutral-900 z-[1]">
-              <tr className="border-b border-neutral-100 dark:border-neutral-800 text-left text-xs text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">
-                <th className="px-3 sm:px-4 py-3">Date</th>
-                <th className="px-3 sm:px-4 py-3">Type</th>
-                <th className="px-3 sm:px-4 py-3">Note</th>
-                <th className="px-3 sm:px-4 py-3 text-right">Change</th>
-                <th className="px-3 sm:px-4 py-3 text-right">Balance</th>
-              </tr>
-            </thead>
-            <tbody>
-              {visibleBlocks.flatMap(block => block.kind === 'single' ? (
-                [renderCaliberRow(block)]
-              ) : (() => {
-                const meta = sessionMeta(block.txs)
-                const expanded = expandedIds.includes(block.sessionId)
-                return [
-                  (
-                    <tr key={`session-${block.sessionId}`} onClick={() => toggleSession(block.sessionId)}
-                      className="border-b border-neutral-100 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-800/60 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer transition-colors">
-                      <td className="px-3 sm:px-4 py-3 text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
-                        {new Date(meta.oldest).toLocaleDateString(undefined, {
-                          month: 'short', day: 'numeric', year: 'numeric',
-                        })}
-                      </td>
-                      <td className="px-3 sm:px-4 py-3 whitespace-nowrap">
-                        <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-purple-100 text-purple-800">
-                          Range day
-                        </span>
-                      </td>
-                      <td className="px-3 sm:px-4 py-3 text-neutral-600 dark:text-neutral-400 max-w-[200px] truncate">
-                        {meta.note} <span className="text-neutral-400 dark:text-neutral-500">· {block.txs.length} events</span>
-                      </td>
-                      <td className="px-3 sm:px-4 py-3 text-right">
-                        {renderCaliberSessionNet(block.net)}
-                      </td>
-                      <td className="px-3 sm:px-4 py-3 text-right font-medium tabular-nums text-neutral-700 dark:text-neutral-300 whitespace-nowrap">
-                        {meta.balance.toLocaleString()}
-                        <span className="ml-2 text-xs text-neutral-400 dark:text-neutral-500">{expanded ? '▲' : '▼'}</span>
-                      </td>
-                    </tr>
-                  ),
-                  ...(expanded ? block.txs.filter(r => !MECHANICAL_TX_TYPES.has(r.tx.type)).map(renderCaliberRow) : []),
-                ]
-              })())}
-            </tbody>
-          </table>
-        </div>
+        <AmmoHistoryList
+          blocks={visibleBlocks}
+          expandedIds={expandedIds}
+          onToggle={toggleSession}
+          sessionMeta={sessionMeta}
+          labelForTx={tx => {
+            const ids = [...new Set(tx.entries.filter(e => !e.isBalancing && typeIds.has(e.ammoTypeId)).map(e => e.ammoTypeId))]
+            const name = ids.map(id => typeNameById.get(id)).filter(Boolean).join(', ')
+            return { title: name || 'Ammo', subtitle: tx.note ?? undefined }
+          }}
+        />
       )}
     </div>
   )
