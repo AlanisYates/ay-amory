@@ -1,5 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef, createContext, useContext } from 'react'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar } from 'recharts'
+import { OnboardingHomeCard, OnboardingWizard, isOnboardingDismissed, dismissOnboarding, type OnboardingStep } from './components/OnboardingWizard'
 
 type ConfirmOptions = {
   title: string
@@ -4968,7 +4969,7 @@ function WeaponFormModal({
                 <button
                   type="submit"
                   disabled={busy}
-                  className="px-4 py-2 bg-black text-white rounded-lg text-sm font-medium hover:opacity-80 cursor-pointer disabled:opacity-50"
+                  className="px-4 py-2 bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 rounded-lg text-sm font-medium hover:opacity-85 cursor-pointer disabled:opacity-50 transition-opacity"
                 >
                   {busy ? 'Saving…' : isEdit ? 'Save Changes' : 'Create'}
                 </button>
@@ -6559,6 +6560,19 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
   const [weaponMaint, setWeaponMaint] = useState<'all' | 'due'>('all')
   const [weaponSort, setWeaponSort] = useState<'name' | 'fired' | 'recent'>('name')
   const [weaponView, setWeaponView] = usePersistedView('ay-armory-weapons-view')
+  const [openMenuId, setOpenMenuId] = useState<number | null>(null)
+
+  useEffect(() => {
+    if (openMenuId == null) return
+    const close = () => setOpenMenuId(null)
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close() }
+    window.addEventListener('click', close)
+    window.addEventListener('keydown', onKey)
+    return () => {
+      window.removeEventListener('click', close)
+      window.removeEventListener('keydown', onKey)
+    }
+  }, [openMenuId])
 
   const loadGearSummary = useCallback(async () => {
     try {
@@ -6701,7 +6715,7 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Your Weapons</h3>
         <button onClick={() => setWeaponModal({ mode: 'create' })}
-          className="text-sm px-3 py-1.5 bg-black text-white rounded-lg cursor-pointer hover:opacity-80">
+          className="text-sm font-medium px-3 py-1.5 bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 rounded-lg cursor-pointer hover:opacity-85 transition-opacity">
           + New Weapon
         </button>
       </div>
@@ -6824,50 +6838,134 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
               {filteredWeapons.map(w => {
                 const total = totals[w.id]
+                const maintReady = !(totalsLoading || maintenanceLoading || total === undefined)
+                const evals = maintReady ? evalWeaponSchedules(w, total ?? 0, maintenance[w.id] ?? { schedules: [], logs: [] }) : []
+                const overdueCount = evals.filter(e => e.overdueRounds || e.overdueDays).length
+                const dueCount = evals.filter(e => e.isDue).length
+                const hasOverdue = maintReady && overdueCount > 0
+                const hasDue = maintReady && !hasOverdue && dueCount > 0
+                const topEval = evals[0] ?? null
+                const extraSchedules = Math.max(0, evals.length - 1)
+
+                const wMags = gearSummary.magazinesByWeaponId[w.id] ?? []
+                const wAccs = gearSummary.accessoriesByWeaponId[w.id] ?? []
+                const totalMags = wMags.reduce((sum, m) => sum + m.quantity, 0)
+                const mountedAccs = wAccs.filter(a => a.mounted !== false)
+                const unmountedCount = wAccs.length - mountedAccs.length
+                const hasGear = totalMags > 0 || mountedAccs.length > 0 || unmountedCount > 0
+                const visibleMounted = mountedAccs.slice(0, 2)
+                const extraMounted = mountedAccs.length - visibleMounted.length
+
+                const isNewWeapon = w.createdAt ? (Date.now() - new Date(w.createdAt).getTime()) < 7 * 86400000 : false
+                const addedLabel = w.createdAt
+                  ? new Date(w.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+                  : null
+
+                const cardSurface = hasOverdue
+                  ? 'border-red-300/80 dark:border-red-900/70 bg-red-50/50 dark:bg-red-950/25 hover:border-red-400 dark:hover:border-red-700'
+                  : hasDue
+                    ? 'border-amber-300/80 dark:border-amber-900/70 bg-amber-50/50 dark:bg-amber-950/25 hover:border-amber-400 dark:hover:border-amber-700'
+                    : isNewWeapon
+                      ? 'border-emerald-300/80 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/20 hover:border-emerald-400 dark:hover:border-emerald-700'
+                      : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:border-neutral-400 dark:hover:border-neutral-500'
+
                 return (
-              <div key={w.id} className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm p-5 flex flex-col h-full">
-                <button type="button" onClick={() => onWeaponClick(w.id)}
-                  className="w-full text-left rounded-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors cursor-pointer -m-1 p-1">
-                  <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <p className="text-lg font-bold text-neutral-900 dark:text-neutral-100 truncate">{w.name}</p>
-                      <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-0.5 truncate">
-                        {w.brand && <span className="text-neutral-500 dark:text-neutral-400 font-medium">{w.brand} · </span>}
-                        <span className="capitalize">{w.type}</span> · {w.caliber}
-                      </p>
-                    </div>
-                    <span className="shrink-0 text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 px-2 py-0.5 rounded-full">{w.caliber}</span>
+              <div
+                key={w.id}
+                role="button"
+                tabIndex={0}
+                onClick={() => onWeaponClick(w.id)}
+                onKeyDown={e => {
+                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                    e.preventDefault()
+                    onWeaponClick(w.id)
+                  }
+                }}
+                className={`rounded-xl border shadow-sm hover:shadow-md p-5 flex flex-col h-full cursor-pointer transition-all ${cardSurface}`}
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <p className="text-lg font-bold text-neutral-900 dark:text-neutral-100 truncate">{w.name}</p>
+                    <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 truncate">
+                      {w.brand && <span className="font-medium">{w.brand} · </span>}
+                      <span className="capitalize">{w.type}</span> · {w.caliber}
+                    </p>
                   </div>
-                </button>
+                  <div className="shrink-0 flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                    {hasOverdue ? (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/80 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/80">
+                        <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
+                        {overdueCount > 1 ? `${overdueCount} overdue` : 'Overdue'}
+                      </span>
+                    ) : hasDue ? (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/80">
+                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                        {dueCount > 1 ? `${dueCount} due` : 'Due'}
+                      </span>
+                    ) : isNewWeapon ? (
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                        New addition
+                      </span>
+                    ) : (
+                      <span className="text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 px-2 py-0.5 rounded-full">{w.caliber}</span>
+                    )}
+                    <div className="relative">
+                      <button
+                        type="button"
+                        aria-label={`More actions for ${w.name}`}
+                        aria-expanded={openMenuId === w.id}
+                        onClick={() => setOpenMenuId(id => id === w.id ? null : w.id)}
+                        className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-transparent hover:border-neutral-300 dark:hover:border-neutral-600 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer transition-colors"
+                      >
+                        ⋯
+                      </button>
+                      {openMenuId === w.id && (
+                        <div className="absolute right-0 top-full mt-1.5 w-32 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-lg py-1 z-20">
+                          <button
+                            type="button"
+                            onClick={() => { setOpenMenuId(null); setWeaponModal({ mode: 'edit', weapon: w }) }}
+                            className="w-full text-left px-3 py-1.5 text-xs text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
+                          >
+                            Edit weapon
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => { setOpenMenuId(null); deleteWeapon(w.id) }}
+                            className="w-full text-left px-3 py-1.5 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
+                          >
+                            Delete
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
 
                 <div className="mt-4">
                   {totalsLoading && total === undefined ? (
                     <div className="h-8 w-20 bg-neutral-100 dark:bg-neutral-800 animate-pulse rounded" />
                   ) : (
-                    <p className="text-3xl font-bold text-neutral-900 dark:text-neutral-100">{total?.toLocaleString() ?? '0'}</p>
+                    <p className="text-3xl font-bold tabular-nums text-neutral-900 dark:text-neutral-100">{total?.toLocaleString() ?? '0'}</p>
                   )}
                   <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">rounds fired · total</p>
                   {(w.initialRounds ?? 0) > 0 && !totalsLoading && (
-                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1">
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5 tabular-nums">
                       {w.initialRounds.toLocaleString()} prior + {Math.max(0, (total ?? 0) - w.initialRounds).toLocaleString()} tracked
                     </p>
                   )}
                 </div>
 
-                {w.serialNumber && <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-3">S/N: {w.serialNumber}</p>}
-                {w.notes && <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1 truncate">{w.notes}</p>}
+                {(w.serialNumber || w.notes) && (
+                  <div className="mt-2.5 space-y-0.5">
+                    {w.serialNumber && <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">S/N: {w.serialNumber}</p>}
+                    {w.notes && <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">{w.notes}</p>}
+                  </div>
+                )}
 
-                {(() => {
-                  const wMags = gearSummary.magazinesByWeaponId[w.id] ?? []
-                  const wAccs = gearSummary.accessoriesByWeaponId[w.id] ?? []
-                  const totalMags = wMags.reduce((sum, m) => sum + m.quantity, 0)
-                  const mountedAccs = wAccs.filter(a => a.mounted !== false)
-                  const unmountedCount = wAccs.length - mountedAccs.length
-                  if (totalMags === 0 && mountedAccs.length === 0 && unmountedCount === 0) return null
-                  const visibleMounted = mountedAccs.slice(0, 3)
-                  const extraMounted = mountedAccs.length - visibleMounted.length
-                  return (
-                    <div className="mt-2.5 flex items-center gap-1.5 flex-wrap">
+                <div className="mt-3 flex items-center gap-1.5 flex-wrap min-h-[22px]">
+                  {hasGear ? (
+                    <>
                       {totalMags > 0 && (
                         <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 tabular-nums">
                           {totalMags} {totalMags === 1 ? 'mag' : 'mags'}
@@ -6879,7 +6977,7 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                           <span
                             key={acc.id}
                             title={`${meta.label}: ${acc.name}${acc.brand ? ` (${acc.brand})` : ''}`}
-                            className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full max-w-[200px] truncate ${meta.chipClass}`}
+                            className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full max-w-[180px] truncate ${meta.chipClass}`}
                           >
                             {meta.label} · {acc.name}
                           </span>
@@ -6895,86 +6993,72 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                           {unmountedCount} rotation
                         </span>
                       )}
+                    </>
+                  ) : (
+                    <span className="text-[11px] text-neutral-400 dark:text-neutral-500 italic">No gear tracked</span>
+                  )}
+                </div>
+
+                {/* Pinned uniform maintenance + footer band */}
+                <div className="mt-auto pt-4 flex flex-col gap-3" onClick={e => e.stopPropagation()}>
+                  {!maintReady ? (
+                    <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 p-3">
+                      <div className="h-3 w-24 bg-neutral-100 dark:bg-neutral-800 animate-pulse rounded" />
+                      <div className="mt-2 h-1.5 bg-neutral-100 dark:bg-neutral-800 animate-pulse rounded" />
                     </div>
-                  )
-                })()}
-
-                    {(() => {
-                      if (totalsLoading || maintenanceLoading || total === undefined) {
-                        return (
-                          <div className="mt-3 rounded-lg border border-neutral-200 dark:border-neutral-700 p-3">
-                            <div className="h-3 w-24 bg-neutral-100 dark:bg-neutral-800 animate-pulse rounded" />
-                            <div className="mt-2 h-2 bg-neutral-100 dark:bg-neutral-800 animate-pulse rounded" />
-                          </div>
-                        )
-                      }
-                      const totalRounds = totals[w.id] ?? 0
-                      const data = maintenance[w.id] ?? { schedules: [], logs: [] }
-                      const evals = evalWeaponSchedules(w, totalRounds, data)
-                      if (evals.length === 0) {
-                        return (
-                          <div className="mt-3">
-                            <button onClick={() => setMaintWeapon(w)} className="w-full text-xs px-3 py-2 border border-dashed border-neutral-300 dark:border-neutral-600 rounded-lg text-neutral-500 dark:text-neutral-400 hover:border-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300 cursor-pointer">
-                              No maintenance schedule · Set up →
-                            </button>
-                          </div>
-                        )
-                      }
-                      const overdueCount = evals.filter(e => e.overdueRounds || e.overdueDays).length
-                      const dueCount = evals.filter(e => e.isDue).length
-                      const hasOverdue = overdueCount > 0
-                      const hasDue = dueCount > 0
-                      const visibleEvals = evals.slice(0, 3)
-                      const extraCount = evals.length - visibleEvals.length
-                      return (
-                        <div className={`mt-3 rounded-lg border p-3 ${hasOverdue ? 'bg-red-50/80 dark:bg-red-950/30 border-red-200 dark:border-red-900/60' : hasDue ? 'bg-amber-50/80 dark:bg-amber-950/30 border-amber-200 dark:border-amber-900/60' : 'bg-neutral-50 dark:bg-neutral-800 border-neutral-200 dark:border-neutral-700'}`}>
-                          <div className="flex items-center justify-between mb-1.5">
-                            <span className={`text-xs font-semibold ${hasOverdue ? 'text-red-700 dark:text-red-300' : hasDue ? 'text-amber-700 dark:text-amber-300' : 'text-neutral-700 dark:text-neutral-300'}`}>
-                              {hasOverdue ? `${overdueCount} overdue` : hasDue ? `${dueCount} due` : 'Maintenance'}
-                            </span>
-                            <button onClick={() => setMaintWeapon(w)} className="text-[11px] text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 underline cursor-pointer">Manage →</button>
-                          </div>
-                          <div className="flex flex-col gap-1.5">
-                            {visibleEvals.map(ev => {
-                              const isOverdue = ev.overdueRounds || ev.overdueDays
-                              return (
-                                <div key={ev.schedule.id} className="text-[11px]">
-                                  <div className="flex items-baseline justify-between gap-2">
-                                    <span className={`font-medium truncate ${isOverdue ? 'text-red-700 dark:text-red-300' : ev.dueAfterFiring ? 'text-amber-700 dark:text-amber-300' : 'text-neutral-700 dark:text-neutral-300'}`}>
-                                      {ev.schedule.name}
-                                    </span>
-                                    <span className={`shrink-0 tabular-nums ${isOverdue ? 'text-red-600 dark:text-red-400 font-semibold' : ev.dueAfterFiring ? 'text-amber-700 dark:text-amber-300 font-semibold' : 'text-neutral-500 dark:text-neutral-400'}`}>
-                                      {ev.statusLabel}
-                                    </span>
-                                  </div>
-                                  {ev.schedule.intervalRounds != null && (
-                                    <div className="mt-0.5 h-1 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden">
-                                      <div className={`h-full ${ev.overdueRounds ? 'bg-red-500' : 'bg-neutral-900 dark:bg-neutral-100'}`} style={{ width: `${ev.pctRounds}%` }} />
-                                    </div>
-                                  )}
-                                  {ev.schedule.intervalRounds == null && ev.schedule.intervalDays != null && (
-                                    <div className="mt-0.5 h-1 bg-neutral-200 dark:bg-neutral-700 rounded-full overflow-hidden">
-                                      <div className={`h-full ${ev.overdueDays ? 'bg-red-500' : 'bg-blue-600'}`} style={{ width: `${ev.pctDays}%` }} />
-                                    </div>
-                                  )}
-                                </div>
-                              )
-                            })}
-                            {extraCount > 0 && (
-                              <p className="text-[11px] text-neutral-400 dark:text-neutral-500">+{extraCount} more schedule{extraCount !== 1 ? 's' : ''}</p>
-                            )}
-                          </div>
+                  ) : !topEval ? (
+                    <button
+                      type="button"
+                      onClick={() => setMaintWeapon(w)}
+                      className="w-full text-xs px-3 py-3 border border-dashed border-neutral-300 dark:border-neutral-600 rounded-lg text-neutral-500 dark:text-neutral-400 hover:border-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300 cursor-pointer transition-colors"
+                    >
+                      No maintenance schedule · Set up →
+                    </button>
+                  ) : (() => {
+                    const isOverdue = topEval.overdueRounds || topEval.overdueDays
+                    const isAmber = !isOverdue && topEval.isDue
+                    const pct = topEval.schedule.intervalRounds != null
+                      ? topEval.pctRounds
+                      : topEval.schedule.intervalDays != null
+                        ? topEval.pctDays
+                        : topEval.dueAfterFiring ? 100 : 0
+                    return (
+                      <button
+                        type="button"
+                        onClick={() => setMaintWeapon(w)}
+                        className={`w-full text-left rounded-lg border p-3 cursor-pointer transition-colors ${
+                          isOverdue
+                            ? 'bg-white/70 dark:bg-neutral-950/45 border-red-200/90 dark:border-red-900/70 hover:bg-white dark:hover:bg-neutral-950/70'
+                            : isAmber
+                              ? 'bg-white/70 dark:bg-neutral-950/45 border-amber-200/90 dark:border-amber-900/70 hover:bg-white dark:hover:bg-neutral-950/70'
+                              : 'bg-neutral-50/80 dark:bg-neutral-800/70 border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100/80 dark:hover:bg-neutral-800'
+                        }`}
+                      >
+                        <div className="flex items-baseline justify-between gap-2 text-xs">
+                          <span className={`font-semibold truncate ${isOverdue ? 'text-red-700 dark:text-red-300' : isAmber ? 'text-amber-700 dark:text-amber-300' : 'text-neutral-800 dark:text-neutral-200'}`}>
+                            {topEval.schedule.name}
+                          </span>
+                          <span className={`text-[11px] shrink-0 tabular-nums ${isOverdue ? 'text-red-600 dark:text-red-400 font-semibold' : isAmber ? 'text-amber-700 dark:text-amber-300 font-semibold' : 'text-neutral-500 dark:text-neutral-400'}`}>
+                            {topEval.statusLabel}
+                          </span>
                         </div>
-                      )
-                    })()}
+                        <div className="mt-1.5 h-1.5 bg-neutral-200/80 dark:bg-neutral-700/80 rounded-full overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${isOverdue ? 'bg-red-500' : isAmber ? 'bg-amber-500' : topEval.schedule.intervalRounds == null && topEval.schedule.intervalDays != null ? 'bg-blue-600' : 'bg-neutral-900 dark:bg-neutral-100'}`}
+                            style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
+                          />
+                        </div>
+                        <div className="mt-1.5 flex items-center justify-between text-[11px] text-neutral-500 dark:text-neutral-400">
+                          <span>{extraSchedules > 0 ? `+${extraSchedules} more schedule${extraSchedules !== 1 ? 's' : ''}` : '1 schedule'}</span>
+                          <span className="font-semibold text-blue-600 dark:text-blue-400">{isOverdue || isAmber ? 'Log / Manage →' : 'Manage →'}</span>
+                        </div>
+                      </button>
+                    )
+                  })()}
 
-                <div className="flex items-center gap-2 mt-4 pt-3 border-t border-neutral-100 dark:border-neutral-800 flex-wrap">
-                  <button onClick={() => onWeaponClick(w.id)} className="text-xs px-2 py-1 border rounded cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">
-                    Details
-                  </button>
-                  <button onClick={() => setMaintWeapon(w)} className="text-xs px-2 py-1 bg-blue-600 text-white rounded cursor-pointer hover:bg-blue-700">Maintenance</button>
-                  <button onClick={() => setWeaponModal({ mode: 'edit', weapon: w })} className="text-xs px-2 py-1 border rounded cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">Edit</button>
-                  <button onClick={() => deleteWeapon(w.id)} className="text-xs px-2 py-1 border border-red-200 text-red-600 rounded cursor-pointer hover:bg-red-50">Delete</button>
+                  {addedLabel && (
+                    <p className="text-[11px] text-neutral-400 dark:text-neutral-500 tabular-nums">Added {addedLabel}</p>
+                  )}
                 </div>
               </div>
             )
@@ -7239,6 +7323,7 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
   type TimelineEvent =
     | { kind: 'shot'; id: string; at: string; rounds: number; ammoName: string; sessionNote: string | null }
     | { kind: 'maintenance'; id: string; at: string; title: string; roundCount: number; note: string | null }
+    | { kind: 'added'; id: string; at: string; initialRounds: number }
 
   const practice = useMemo(() => {
     const sessions: any[] = history?.sessions ?? []
@@ -7267,8 +7352,11 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
     for (const l of maintenance.logs) {
       events.push({ kind: 'maintenance', id: `maint-${l.id}`, at: l.performedAt, title: l.title, roundCount: l.roundCountAtMaintenance, note: l.note })
     }
+    if (weapon?.createdAt) {
+      events.push({ kind: 'added', id: `added-${weapon.id}`, at: weapon.createdAt, initialRounds: weapon.initialRounds ?? 0 })
+    }
     return events.sort((a, b) => new Date(b.at).getTime() - new Date(a.at).getTime())
-  }, [history, maintenance.logs])
+  }, [history, maintenance.logs, weapon?.id, weapon?.createdAt, weapon?.initialRounds])
 
 
   const weeks = useMemo(() => {
@@ -7363,6 +7451,11 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
             <span className="bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full capitalize">{weapon.type}</span>
             <span className="bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full">{weapon.caliber}</span>
             {weapon.serialNumber && <span>S/N: {weapon.serialNumber}</span>}
+            {weapon.createdAt && (
+              <span className="text-xs text-neutral-400 dark:text-neutral-500">
+                Added {new Date(weapon.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+              </span>
+            )}
           </div>
               {weapon.notes && <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-2">{weapon.notes}</p>}
             {/* Rotation status */}
@@ -7674,12 +7767,20 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
                 subtitle={e.sessionNote ?? undefined}
                 right={`${e.rounds.toLocaleString()} rds`}
               />
-            ) : (
+            ) : e.kind === 'maintenance' ? (
               <HistoryRow key={e.id}
                 date={date}
                 chip={<span className="text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap bg-blue-600 text-white">{formatMaintenanceChip(e.title)}</span>}
                 title={`@ ${e.roundCount.toLocaleString()} rds`}
                 subtitle={e.note ?? undefined}
+                right=""
+              />
+            ) : (
+              <HistoryRow key={e.id}
+                date={date}
+                chip={<span className="text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">ADDED</span>}
+                title="Added to armory"
+                subtitle={e.initialRounds > 0 ? `Starting at ${e.initialRounds.toLocaleString()} prior rds` : undefined}
                 right=""
               />
             )
@@ -9579,6 +9680,21 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
   }, [txRefreshKey, activeSession])
   const [weaponTotals, setWeaponTotals] = useState<Record<number, number>>({})
   const [weaponMaintenance, setWeaponMaintenance] = useState<WeaponMaintenanceSummary>({})
+  const [gearCount, setGearCount] = useState(0)
+  const [onboardingStep, setOnboardingStep] = useState<OnboardingStep | null>(null)
+  const [onboardingDismissed, setOnboardingDismissed] = useState<boolean>(isOnboardingDismissed)
+
+  useEffect(() => {
+    apiFetch('/weapons/gear-summary')
+      .then(r => r.ok ? r.json() : null)
+      .then((g: WeaponGearSummary | null) => {
+        if (!g) return
+        const mags = Object.values(g.magazinesByWeaponId ?? {}).reduce((s, arr) => s + arr.length, 0)
+        const accs = Object.values(g.accessoriesByWeaponId ?? {}).reduce((s, arr) => s + arr.length, 0) + (g.unassignedAccessories?.length ?? 0)
+        setGearCount(mags + accs)
+      })
+      .catch(() => {})
+  }, [txRefreshKey, weapons])
 
   // Derive the current CaliberGroup from live inventory so balance cards stay
   // up to date whenever loadInventory() resolves after a quick action.
@@ -9836,26 +9952,39 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
           ) : inventoryLoading ? (
             <p className="text-neutral-400 dark:text-neutral-500 text-sm">Loading inventory...</p>
           ) : (
-            <InventoryDashboard
-              inventory={inventory}
-              weapons={weapons}
-              totals={weaponTotals}
-              maintenance={weaponMaintenance}
-              activeSession={activeSession}
-              stagedPacks={stagedPacks}
-              lastEnded={lastEnded}
-              pastCount={pastCount}
-              sessionDates={sessionDates}
-              onResume={onResumeRangeDay}
-              onStartPack={setRecapPackId}
-              onReviewPacks={reviewPack}
-              onViewRange={() => go({ tab: 'range', caliber: null, weaponId: null, ammoId: null })}
-              onViewBackup={() => go({ tab: 'backup', caliber: null, weaponId: null, ammoId: null })}
-              onCaliberClick={g => go({ caliber: g.caliber })}
-              onWeaponClick={id => go({ weaponId: id })}
-              onViewAmmo={() => go({ tab: 'ammo', caliber: null, weaponId: null, ammoId: null })}
-              onViewWeapons={() => go({ tab: 'guns', caliber: null, weaponId: null, ammoId: null })}
-            />
+            <>
+              {!onboardingDismissed && (
+                <OnboardingHomeCard
+                  weaponsCount={weapons.length}
+                  gearCount={gearCount}
+                  ammoCount={inventory.length}
+                  hasSchedule={Object.values(weaponMaintenance).some(m => (m?.schedules?.length ?? 0) > 0)}
+                  onStartWizard={step => setOnboardingStep(step)}
+                  onRestoreBackup={() => go({ tab: 'backup', caliber: null, weaponId: null, ammoId: null })}
+                  onDismiss={() => { dismissOnboarding(); setOnboardingDismissed(true) }}
+                />
+              )}
+              <InventoryDashboard
+                inventory={inventory}
+                weapons={weapons}
+                totals={weaponTotals}
+                maintenance={weaponMaintenance}
+                activeSession={activeSession}
+                stagedPacks={stagedPacks}
+                lastEnded={lastEnded}
+                pastCount={pastCount}
+                sessionDates={sessionDates}
+                onResume={onResumeRangeDay}
+                onStartPack={setRecapPackId}
+                onReviewPacks={reviewPack}
+                onViewRange={() => go({ tab: 'range', caliber: null, weaponId: null, ammoId: null })}
+                onViewBackup={() => go({ tab: 'backup', caliber: null, weaponId: null, ammoId: null })}
+                onCaliberClick={g => go({ caliber: g.caliber })}
+                onWeaponClick={id => go({ weaponId: id })}
+                onViewAmmo={() => go({ tab: 'ammo', caliber: null, weaponId: null, ammoId: null })}
+                onViewWeapons={() => go({ tab: 'guns', caliber: null, weaponId: null, ammoId: null })}
+              />
+            </>
           )
         )}
 
@@ -10141,6 +10270,15 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
         onResume={onResumeRangeDay}
       />
       {showPpr && <PprCalculatorModal onClose={() => setShowPpr(false)} />}
+      {onboardingStep != null && (
+        <OnboardingWizard
+          initialStep={onboardingStep}
+          existingWeapons={weapons}
+          apiFetch={apiFetch}
+          onClose={() => { setOnboardingStep(null); loadInventory(); loadWeapons(); setTxRefreshKey(k => k + 1) }}
+          onCompleted={() => { setOnboardingStep(null); setOnboardingDismissed(true); loadInventory(); loadWeapons(); setTxRefreshKey(k => k + 1) }}
+        />
+      )}
     </div>
   )
 }
