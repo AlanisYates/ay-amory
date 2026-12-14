@@ -1,5 +1,6 @@
 import { db, ammoTypes, ammoTransactions, ammoLedgerEntries, rangeDaySessions, rangeDayWeapons, rangeDayStrings, weapons, type RangeDayGearPlan } from '@ay-armory/db'
 import { eq, and, gte, lte, sql, inArray, isNotNull } from 'drizzle-orm'
+import { photosRepository } from './photos-repository'
 
 export type { RangeDayGearPlan }
 export type AmmoType = typeof ammoTypes.$inferSelect
@@ -405,7 +406,10 @@ export const ammoRepository = {
     return session
   },
 
-  async deleteStagedSession(id: number): Promise<void> {
+  async deleteStagedSession(id: number, userId?: number): Promise<void> {
+    if (userId != null) {
+      await photosRepository.deletePhotosForEntity(userId, 'range_day', id)
+    }
     await db.delete(rangeDayWeapons).where(eq(rangeDayWeapons.sessionId, id))
     await db.delete(rangeDaySessions).where(eq(rangeDaySessions.id, id))
   },

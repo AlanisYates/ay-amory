@@ -452,7 +452,7 @@ ammo.delete('/range-days/:id', async (c) => {
   const session = await ammoRepository.getRangeDaySession(id, userId)
   if (!session) return c.json({ error: 'Not found' }, 404)
   if (session.startedAt != null) return c.json({ error: 'Only staged packs can be deleted' }, 409)
-  await ammoRepository.deleteStagedSession(id)
+  await ammoRepository.deleteStagedSession(id, userId)
   return new Response(null, { status: 204 })
 })
 

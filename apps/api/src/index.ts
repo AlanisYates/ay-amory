@@ -3,6 +3,7 @@ import { cors } from 'hono/cors'
 import auth from './auth'
 import ammo from './ammo'
 import weapons from './weapons'
+import photos from './photos'
 import exportApp from './export'
 import { runStartupMigrations } from './migrate'
 
@@ -21,6 +22,7 @@ app.get('/test', (c) => {
 app.route('/auth', auth)
 app.route('/ammo', ammo)
 app.route('/weapons', weapons)
+app.route('/photos', photos)
 app.route('/', exportApp)
 
 export default app

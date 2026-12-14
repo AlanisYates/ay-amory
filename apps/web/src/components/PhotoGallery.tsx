@@ -1,0 +1,698 @@
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { AuthImage, evictPhotoCache } from './AuthImage'
+import { compressPhoto } from '../lib/photoCompress'
+
+const TOKEN_KEY = 'ay-armory-token'
+
+export type PhotoEntityType = 'weapon' | 'accessory' | 'range_day'
+
+export type PhotoItem = {
+  id: number
+  userId: number
+  entityType: PhotoEntityType
+  entityId: number
+  storageKey: string
+  thumbKey: string
+  isPrimary: boolean
+  sortOrder: number
+  caption: string | null
+  mimeType: string
+  sizeBytes: number
+  width: number | null
+  height: number | null
+  createdAt: string
+}
+
+export type PrimaryPhotoMap = Record<number, { photoId: number; count: number }>
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const token = localStorage.getItem(TOKEN_KEY)
+  return {
+    ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    ...(extra ?? {}),
+  }
+}
+
+export async function fetchEntityPhotos(entityType: PhotoEntityType, entityId: number): Promise<PhotoItem[]> {
+  const res = await fetch(`/photos?entityType=${encodeURIComponent(entityType)}&entityId=${entityId}`, {
+    headers: authHeaders(),
+  })
+  if (!res.ok) return []
+  return res.json()
+}
+
+export async function fetchPrimaryPhotos(entityType: PhotoEntityType): Promise<PrimaryPhotoMap> {
+  const res = await fetch(`/photos/primaries?entityType=${encodeURIComponent(entityType)}`, {
+    headers: authHeaders(),
+  })
+  if (!res.ok) return {}
+  return res.json()
+}
+
+export async function uploadCompressedPhoto(
+  entityType: PhotoEntityType,
+  entityId: number,
+  file: File,
+  opts?: { caption?: string; isPrimary?: boolean },
+): Promise<PhotoItem> {
+  const compressed = await compressPhoto(file)
+  const ext = compressed.mimeType === 'image/jpeg' ? 'jpg' : 'webp'
+  const form = new FormData()
+  form.set('entityType', entityType)
+  form.set('entityId', String(entityId))
+  form.set('file', new File([compressed.file], `photo.${ext}`, { type: compressed.mimeType }))
+  form.set('thumb', new File([compressed.thumb], `thumb.${ext}`, { type: compressed.mimeType }))
+  form.set('width', String(compressed.width))
+  form.set('height', String(compressed.height))
+  if (opts?.caption?.trim()) form.set('caption', opts.caption.trim())
+  if (opts?.isPrimary) form.set('isPrimary', 'true')
+
+  const res = await fetch('/photos', {
+    method: 'POST',
+    headers: authHeaders(),
+    body: form,
+  })
+  if (!res.ok) {
+    const d = await res.json().catch(() => ({ error: 'Upload failed' }))
+    throw new Error(d.error || 'Upload failed')
+  }
+  return res.json()
+}
+
+function CameraIcon({ className = 'w-4 h-4' }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden="true">
+      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+      <circle cx="12" cy="13" r="3" />
+    </svg>
+  )
+}
+
+function PhotoLightbox({
+  photos,
+  index,
+  allowPrimary,
+  allowReorder,
+  onClose,
+  onIndexChange,
+  onSetPrimary,
+  onSaveCaption,
+  onMove,
+  onDelete,
+}: {
+  photos: PhotoItem[]
+  index: number
+  allowPrimary: boolean
+  allowReorder: boolean
+  onClose: () => void
+  onIndexChange: (next: number) => void
+  onSetPrimary: (photo: PhotoItem) => Promise<void>
+  onSaveCaption: (photo: PhotoItem, caption: string) => Promise<void>
+  onMove: (photo: PhotoItem, dir: -1 | 1) => Promise<void>
+  onDelete: (photo: PhotoItem) => Promise<void>
+}) {
+  const photo = photos[index]
+  const [captionDraft, setCaptionDraft] = useState(photo?.caption ?? '')
+  const [savingCaption, setSavingCaption] = useState(false)
+  const [busy, setBusy] = useState(false)
+
+  useEffect(() => {
+    setCaptionDraft(photo?.caption ?? '')
+  }, [photo?.id, photo?.caption])
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT') return
+      if (e.key === 'Escape') onClose()
+      if (e.key === 'ArrowLeft' && index > 0) onIndexChange(index - 1)
+      if (e.key === 'ArrowRight' && index < photos.length - 1) onIndexChange(index + 1)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [index, photos.length, onClose, onIndexChange])
+
+  if (!photo) return null
+
+  const captionChanged = (captionDraft.trim() || '') !== (photo.caption ?? '')
+
+  const handleSaveCaption = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!captionChanged || savingCaption) return
+    setSavingCaption(true)
+    try {
+      await onSaveCaption(photo, captionDraft.trim())
+    } finally {
+      setSavingCaption(false)
+    }
+  }
+
+  return (
+    <div
+      className="fixed inset-0 z-[70] bg-black/85 flex flex-col items-center justify-center p-4"
+      onClick={onClose}
+      role="dialog"
+      aria-modal="true"
+      aria-label="Photo viewer"
+    >
+      <div
+        className="w-full max-w-3xl bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="flex items-center justify-between px-4 py-2.5 border-b border-neutral-200 dark:border-neutral-800 text-xs text-neutral-500 dark:text-neutral-400">
+          <div className="flex items-center gap-2">
+            <span className="font-medium text-neutral-900 dark:text-neutral-100 tabular-nums">
+              {index + 1} / {photos.length}
+            </span>
+            {photo.isPrimary && allowPrimary && (
+              <span className="px-2 py-0.5 rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 text-[10px] font-semibold">
+                Primary
+              </span>
+            )}
+            <span className="hidden sm:inline tabular-nums">
+              {new Date(photo.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+            </span>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="px-2 py-1 rounded-md hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 cursor-pointer"
+          >
+            Close
+          </button>
+        </div>
+
+        <div className="relative bg-neutral-950 flex items-center justify-center min-h-[260px] max-h-[60vh] overflow-hidden">
+          <AuthImage
+            photoId={photo.id}
+            variant="full"
+            alt={photo.caption || 'Armory photo'}
+            className="max-h-[60vh] w-auto object-contain"
+          />
+          {index > 0 && (
+            <button
+              type="button"
+              onClick={() => onIndexChange(index - 1)}
+              aria-label="Previous photo"
+              className="absolute left-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+            >
+              ‹
+            </button>
+          )}
+          {index < photos.length - 1 && (
+            <button
+              type="button"
+              onClick={() => onIndexChange(index + 1)}
+              aria-label="Next photo"
+              className="absolute right-2 top-1/2 -translate-y-1/2 w-9 h-9 rounded-full bg-black/60 hover:bg-black/80 text-white flex items-center justify-center cursor-pointer"
+            >
+              ›
+            </button>
+          )}
+        </div>
+
+        <div className="p-3.5 border-t border-neutral-200 dark:border-neutral-800 flex flex-col gap-2.5">
+          <form onSubmit={handleSaveCaption} className="flex gap-2">
+            <input
+              type="text"
+              value={captionDraft}
+              onChange={(e) => setCaptionDraft(e.target.value)}
+              placeholder="Add a caption (e.g. 15 yd · 124gr Blazer)…"
+              className="flex-1 px-3 py-1.5 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 text-neutral-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-neutral-300 dark:focus:ring-neutral-600"
+            />
+            {captionChanged && (
+              <button
+                type="submit"
+                disabled={savingCaption}
+                className="px-3 py-1.5 text-xs font-medium rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 cursor-pointer disabled:opacity-50"
+              >
+                {savingCaption ? 'Saving…' : 'Save'}
+              </button>
+            )}
+          </form>
+
+          <div className="flex items-center justify-between gap-2 flex-wrap">
+            <div className="flex items-center gap-1.5">
+              {allowPrimary && !photo.isPrimary && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    setBusy(true)
+                    try { await onSetPrimary(photo) } finally { setBusy(false) }
+                  }}
+                  className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-200 cursor-pointer disabled:opacity-50"
+                >
+                  Set as primary
+                </button>
+              )}
+              {allowReorder && photos.length > 1 && (
+                <>
+                  <button
+                    type="button"
+                    disabled={busy || index === 0}
+                    onClick={async () => {
+                      setBusy(true)
+                      try { await onMove(photo, -1) } finally { setBusy(false) }
+                    }}
+                    className="px-2 py-1.5 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 cursor-pointer disabled:opacity-35"
+                    title="Move earlier"
+                  >
+                    ← Move
+                  </button>
+                  <button
+                    type="button"
+                    disabled={busy || index === photos.length - 1}
+                    onClick={async () => {
+                      setBusy(true)
+                      try { await onMove(photo, 1) } finally { setBusy(false) }
+                    }}
+                    className="px-2 py-1.5 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-600 dark:text-neutral-300 cursor-pointer disabled:opacity-35"
+                    title="Move later"
+                  >
+                    Move →
+                  </button>
+                </>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true)
+                try { await onDelete(photo) } finally { setBusy(false) }
+              }}
+              className="px-2.5 py-1.5 text-xs font-medium rounded-lg text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer disabled:opacity-50"
+            >
+              Delete photo
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+export function PhotoGallery({
+  entityType,
+  entityId,
+  variant = 'hero',
+  title,
+  emptyLabel,
+  defaultCaption,
+  refreshKey = 0,
+  onChanged,
+  confirmDelete,
+}: {
+  entityType: PhotoEntityType
+  entityId: number
+  variant?: 'hero' | 'grid' | 'single' | 'strip'
+  title?: string
+  emptyLabel?: string
+  defaultCaption?: string
+  refreshKey?: number
+  onChanged?: (photos: PhotoItem[]) => void
+  confirmDelete?: () => Promise<boolean>
+}) {
+  const [photos, setPhotos] = useState<PhotoItem[]>([])
+  const [loading, setLoading] = useState(true)
+  const [uploading, setUploading] = useState(false)
+  const [error, setError] = useState('')
+  const [selectedId, setSelectedId] = useState<number | null>(null)
+  const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
+  const inputRef = useRef<HTMLInputElement>(null)
+
+  const load = useCallback(async () => {
+    const rows = await fetchEntityPhotos(entityType, entityId)
+    setPhotos(rows)
+    setLoading(false)
+    onChanged?.(rows)
+  }, [entityType, entityId, onChanged])
+
+  useEffect(() => {
+    setLoading(true)
+    load()
+  }, [load, refreshKey])
+
+  const activePhoto = photos.find((p) => p.id === selectedId) ?? photos[0] ?? null
+
+  const handleFiles = async (fileList: FileList | null) => {
+    if (!fileList || fileList.length === 0) return
+    setUploading(true)
+    setError('')
+    try {
+      const files = variant === 'single' ? [fileList[0]] : Array.from(fileList)
+      if (variant === 'single' && photos.length > 0) {
+        for (const existing of photos) {
+          await fetch(`/photos/${existing.id}`, { method: 'DELETE', headers: authHeaders() })
+          evictPhotoCache(existing.id)
+        }
+      }
+      for (const file of files) {
+        await uploadCompressedPhoto(entityType, entityId, file, {
+          caption: defaultCaption,
+          isPrimary: variant === 'single',
+        })
+      }
+      await load()
+    } catch (err: any) {
+      setError(err?.message || 'Upload failed')
+    } finally {
+      setUploading(false)
+      if (inputRef.current) inputRef.current.value = ''
+    }
+  }
+
+  const handleSetPrimary = async (photo: PhotoItem) => {
+    const res = await fetch(`/photos/${photo.id}`, {
+      method: 'PATCH',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ isPrimary: true }),
+    })
+    if (res.ok) await load()
+  }
+
+  const handleSaveCaption = async (photo: PhotoItem, caption: string) => {
+    const res = await fetch(`/photos/${photo.id}`, {
+      method: 'PATCH',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ caption }),
+    })
+    if (res.ok) await load()
+  }
+
+  const handleMove = async (photo: PhotoItem, dir: -1 | 1) => {
+    const idx = photos.findIndex((p) => p.id === photo.id)
+    const target = idx + dir
+    if (idx < 0 || target < 0 || target >= photos.length) return
+    const nextOrder = [...photos]
+    const [moved] = nextOrder.splice(idx, 1)
+    nextOrder.splice(target, 0, moved)
+
+    const res = await fetch('/photos/reorder', {
+      method: 'PATCH',
+      headers: authHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({
+        entityType,
+        entityId,
+        photoIds: nextOrder.map((p) => p.id),
+      }),
+    })
+    if (res.ok) {
+      await load()
+      setLightboxIndex(target)
+    }
+  }
+
+  const handleDelete = async (photo: PhotoItem) => {
+    if (confirmDelete) {
+      const ok = await confirmDelete()
+      if (!ok) return
+    }
+    const res = await fetch(`/photos/${photo.id}`, {
+      method: 'DELETE',
+      headers: authHeaders(),
+    })
+    if (res.ok) {
+      evictPhotoCache(photo.id)
+      const nextLen = photos.length - 1
+      if (lightboxIndex !== null) {
+        setLightboxIndex(nextLen <= 0 ? null : Math.min(lightboxIndex, nextLen - 1))
+      }
+      if (selectedId === photo.id) setSelectedId(null)
+      await load()
+    }
+  }
+
+  const fileInput = (
+    <input
+      ref={inputRef}
+      type="file"
+      accept="image/*"
+      multiple={variant !== 'single'}
+      onChange={(e) => handleFiles(e.target.files)}
+      className="sr-only"
+    />
+  )
+
+  const lightbox = lightboxIndex !== null && photos.length > 0 && (
+    <PhotoLightbox
+      photos={photos}
+      index={lightboxIndex}
+      allowPrimary={entityType === 'weapon'}
+      allowReorder={variant !== 'single'}
+      onClose={() => setLightboxIndex(null)}
+      onIndexChange={setLightboxIndex}
+      onSetPrimary={handleSetPrimary}
+      onSaveCaption={handleSaveCaption}
+      onMove={handleMove}
+      onDelete={handleDelete}
+    />
+  )
+
+  // ── SINGLE PHOTO MODE (Accessories / Gear) ───────────────────────────────
+  if (variant === 'single') {
+    const photo = photos[0] ?? null
+    return (
+      <div className="flex items-center gap-3">
+        {fileInput}
+        {photo ? (
+          <button
+            type="button"
+            onClick={() => setLightboxIndex(0)}
+            className="w-12 h-12 rounded-lg overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 shrink-0 cursor-pointer"
+            title="View photo"
+          >
+            <AuthImage photoId={photo.id} variant="thumb" alt={photo.caption || 'Gear photo'} className="w-full h-full object-cover" />
+          </button>
+        ) : null}
+        <div className="flex items-center gap-2 flex-wrap">
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => inputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-50"
+          >
+            <CameraIcon className="w-3.5 h-3.5" />
+            {uploading ? 'Uploading…' : photo ? 'Replace photo' : 'Add photo'}
+          </button>
+          {photo && (
+            <button
+              type="button"
+              onClick={() => handleDelete(photo)}
+              className="text-xs text-red-600 dark:text-red-400 hover:underline cursor-pointer"
+            >
+              Remove
+            </button>
+          )}
+        </div>
+        {error && <p className="text-xs text-red-500">{error}</p>}
+        {lightbox}
+      </div>
+    )
+  }
+
+  // ── COMPACT STRIP MODE (Live Range Day Session Targets) ──────────────────
+  if (variant === 'strip') {
+    return (
+      <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3.5 py-3">
+        {fileInput}
+        <div className="flex items-center justify-between gap-2 mb-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+            {title ?? `Session Targets${photos.length > 0 ? ` (${photos.length})` : ''}`}
+          </span>
+          {photos.length > 0 && (
+            <span className="text-[11px] text-neutral-400 dark:text-neutral-500">Tap to inspect</span>
+          )}
+        </div>
+        <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+          {photos.map((p, idx) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setLightboxIndex(idx)}
+              className="relative w-14 h-14 rounded-lg overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 shrink-0 cursor-pointer hover:opacity-90 transition-opacity"
+              title={p.caption || 'View target photo'}
+            >
+              <AuthImage photoId={p.id} variant="thumb" alt={p.caption || 'Target photo'} className="w-full h-full object-cover" />
+              {p.caption && (
+                <span className="absolute inset-x-0 bottom-0 bg-black/70 text-white text-[9px] px-1 py-0.5 truncate text-center">
+                  {p.caption}
+                </span>
+              )}
+            </button>
+          ))}
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => inputRef.current?.click()}
+            className="w-14 h-14 rounded-lg border border-dashed border-neutral-300 dark:border-neutral-600 bg-neutral-50 dark:bg-neutral-800/60 hover:border-neutral-400 dark:hover:border-neutral-500 text-neutral-500 dark:text-neutral-400 flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+            title="Add target photo"
+          >
+            <CameraIcon className="w-4 h-4" />
+            <span className="text-[10px] font-medium">{uploading ? '…' : 'Add'}</span>
+          </button>
+        </div>
+        {error && <p className="text-xs text-red-500 mt-1.5">{error}</p>}
+        {lightbox}
+      </div>
+    )
+  }
+
+  // ── HERO + FILMSTRIP MODE (2A — Weapon Detail) ───────────────────────────
+  if (variant === 'hero') {
+    return (
+      <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-sm">
+        {fileInput}
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
+            {title ?? `Photos${photos.length > 0 ? ` (${photos.length})` : ''}`}
+          </p>
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => inputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-200 cursor-pointer disabled:opacity-50 transition-colors"
+          >
+            <CameraIcon className="w-3.5 h-3.5" />
+            {uploading ? 'Uploading…' : 'Add photo'}
+          </button>
+        </div>
+
+        {loading ? (
+          <div className="h-44 rounded-lg bg-neutral-100 dark:bg-neutral-800 animate-pulse" />
+        ) : activePhoto ? (
+          <div className="flex flex-col gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                const idx = photos.findIndex((p) => p.id === activePhoto.id)
+                setLightboxIndex(idx >= 0 ? idx : 0)
+              }}
+              className="relative w-full h-56 sm:h-64 rounded-lg overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 cursor-pointer group"
+            >
+              <AuthImage
+                photoId={activePhoto.id}
+                variant="full"
+                alt={activePhoto.caption || 'Weapon photo'}
+                className="w-full h-full object-cover"
+              />
+              {activePhoto.isPrimary && (
+                <span className="absolute top-2 left-2 px-2 py-0.5 rounded-md bg-black/70 text-white text-[10px] font-semibold">
+                  Primary
+                </span>
+              )}
+              {activePhoto.caption && (
+                <span className="absolute bottom-2 left-2 right-2 px-2.5 py-1 rounded-md bg-black/65 text-white text-xs truncate text-left">
+                  {activePhoto.caption}
+                </span>
+              )}
+            </button>
+
+            <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
+              {photos.map((p) => {
+                const isSelected = p.id === activePhoto.id
+                return (
+                  <button
+                    key={p.id}
+                    type="button"
+                    onClick={() => setSelectedId(p.id)}
+                    className={`relative w-14 h-14 rounded-lg overflow-hidden shrink-0 cursor-pointer border transition-all ${
+                      isSelected
+                        ? 'border-neutral-900 dark:border-white ring-1 ring-neutral-900 dark:ring-white'
+                        : 'border-neutral-200 dark:border-neutral-700 opacity-75 hover:opacity-100'
+                    }`}
+                  >
+                    <AuthImage photoId={p.id} variant="thumb" alt={p.caption || 'Thumbnail'} className="w-full h-full object-cover" />
+                    {p.isPrimary && (
+                      <span className="absolute top-1 left-1 w-2 h-2 rounded-full bg-amber-400" title="Primary photo" />
+                    )}
+                  </button>
+                )
+              })}
+              <button
+                type="button"
+                disabled={uploading}
+                onClick={() => inputRef.current?.click()}
+                className="w-14 h-14 rounded-lg border border-dashed border-neutral-300 dark:border-neutral-600 bg-neutral-50 dark:bg-neutral-800/50 hover:border-neutral-400 dark:hover:border-neutral-500 text-neutral-500 dark:text-neutral-400 flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-pointer disabled:opacity-50"
+              >
+                <span className="text-sm leading-none">+</span>
+                <span className="text-[10px] font-medium">Add</span>
+              </button>
+            </div>
+          </div>
+        ) : (
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => inputRef.current?.click()}
+            className="w-full py-7 rounded-lg border border-dashed border-neutral-300 dark:border-neutral-700 bg-neutral-50/60 dark:bg-neutral-800/40 hover:border-neutral-400 dark:hover:border-neutral-500 text-neutral-500 dark:text-neutral-400 flex flex-col items-center justify-center gap-1.5 cursor-pointer disabled:opacity-50 transition-colors"
+          >
+            <CameraIcon className="w-5 h-5" />
+            <span className="text-xs font-medium">{uploading ? 'Compressing & uploading…' : emptyLabel ?? 'Add firearm photos'}</span>
+            <span className="text-[11px] text-neutral-400 dark:text-neutral-500">Compressed to WebP locally · EXIF stripped</span>
+          </button>
+        )}
+
+        {error && <p className="text-xs text-red-500 mt-2">{error}</p>}
+        {lightbox}
+      </div>
+    )
+  }
+
+  // ── GRID MODE (Past Range Day Detail) ────────────────────────────────────
+  return (
+    <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5 shadow-sm">
+      {fileInput}
+      <div className="flex items-center justify-between gap-2 mb-3">
+        <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
+          {title ?? `Target Photos${photos.length > 0 ? ` (${photos.length})` : ''}`}
+        </p>
+        <button
+          type="button"
+          disabled={uploading}
+          onClick={() => inputRef.current?.click()}
+          className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-200 cursor-pointer disabled:opacity-50 transition-colors"
+        >
+          <CameraIcon className="w-3.5 h-3.5" />
+          {uploading ? 'Uploading…' : 'Add target photo'}
+        </button>
+      </div>
+
+      {loading ? (
+        <div className="h-28 rounded-lg bg-neutral-100 dark:bg-neutral-800 animate-pulse" />
+      ) : photos.length > 0 ? (
+        <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-2.5">
+          {photos.map((p, idx) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => setLightboxIndex(idx)}
+              className="relative aspect-square rounded-lg overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 cursor-pointer hover:opacity-90 transition-opacity"
+            >
+              <AuthImage photoId={p.id} variant="thumb" alt={p.caption || 'Target photo'} className="w-full h-full object-cover" />
+              {p.caption && (
+                <span className="absolute inset-x-0 bottom-0 bg-black/70 text-white text-[10px] px-1.5 py-0.5 truncate text-left">
+                  {p.caption}
+                </span>
+              )}
+            </button>
+          ))}
+        </div>
+      ) : (
+        <button
+          type="button"
+          disabled={uploading}
+          onClick={() => inputRef.current?.click()}
+          className="w-full py-6 rounded-lg border border-dashed border-neutral-300 dark:border-neutral-700 bg-neutral-50/60 dark:bg-neutral-800/40 hover:border-neutral-400 dark:hover:border-neutral-500 text-neutral-500 dark:text-neutral-400 flex flex-col items-center justify-center gap-1 cursor-pointer disabled:opacity-50 transition-colors"
+        >
+          <CameraIcon className="w-5 h-5" />
+          <span className="text-xs font-medium">{uploading ? 'Uploading…' : emptyLabel ?? 'Attach target photos from this range day'}</span>
+        </button>
+      )}
+
+      {error && <p className="text-xs text-red-500 mt-2">{error}</p>}
+      {lightbox}
+    </div>
+  )
+}

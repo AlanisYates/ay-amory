@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback, useMemo, useRef, createContext, useCo
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar } from 'recharts'
 import { OnboardingHomeCard, OnboardingWizard, isOnboardingDismissed, dismissOnboarding, type OnboardingStep } from './components/OnboardingWizard'
 import { ToolsHub } from './components/ToolsHub'
+import { AuthImage, evictPhotoCache } from './components/AuthImage'
+import { PhotoGallery, fetchPrimaryPhotos, uploadCompressedPhoto, type PrimaryPhotoMap } from './components/PhotoGallery'
 
 type ConfirmOptions = {
   title: string
@@ -2723,7 +2725,7 @@ type RecentShotConfirm = {
   undone?: boolean
 }
 
-function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction, typeForId, lastLoad, onSetLastLoad, accentColor, deckPosition, recentShot, onUndoShot, onDismissShot }: {
+function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction, typeForId, lastLoad, onSetLastLoad, accentColor, deckPosition, recentShot, onUndoShot, onDismissShot, primaryPhotoId, onSnapTarget, snappingTarget }: {
   weapon: Weapon
   bag: BagItem[]
   ammoTypes: AmmoType[]
@@ -2738,6 +2740,9 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
   recentShot?: RecentShotConfirm | null
   onUndoShot?: (stringId: number) => Promise<void>
   onDismissShot?: () => void
+  primaryPhotoId?: number | null
+  onSnapTarget?: (caption: string) => void
+  snappingTarget?: boolean
 }) {
   const [ammoTypeId, setAmmoTypeId] = useState<number>(bag[0]?.ammoTypeId ?? 0)
   const [rounds, setRounds] = useState(0)
@@ -2965,10 +2970,12 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
       )}
       {/* Weapon hero top, Loaded/Fired underneath like before */}
       <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-6 py-5 text-center">
-        <div className="mx-auto w-full max-w-[220px] h-24 rounded-xl border border-dashed border-neutral-300 dark:border-neutral-600 bg-neutral-50 dark:bg-neutral-800 flex items-center justify-center text-[11px] text-neutral-400 dark:text-neutral-500">
-          Photo
-        </div>
-        <p className="text-lg font-bold text-neutral-900 dark:text-neutral-100 mt-3">{weapon.name}</p>
+        {primaryPhotoId != null && (
+          <div className="mx-auto w-full max-w-[220px] h-28 rounded-xl overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800">
+            <AuthImage photoId={primaryPhotoId} variant="full" alt={weapon.name} className="w-full h-full object-cover" />
+          </div>
+        )}
+        <p className={`text-lg font-bold text-neutral-900 dark:text-neutral-100 ${primaryPhotoId != null ? 'mt-3' : ''}`}>{weapon.name}</p>
         <div className="flex items-center justify-center gap-2 mt-2">
           <span
             className="text-xs font-semibold px-2.5 py-1 rounded-full tabular-nums"
@@ -3189,24 +3196,45 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
           {error && <p className="text-red-500 text-xs mt-2">{error}</p>}
 
           {!showLoadAdjuster && hasQuickRepeat && lastLoad ? (
-            <button
-              type="button"
-              onClick={repeatLastLoad}
-              disabled={isBusy || repeatQty <= 0}
-              aria-busy={pendingAction === 'repeat'}
-              aria-label={`Reload ${repeatQty} rounds${redoAmmo ? ` of ${redoAmmo.name}` : ''}`}
-              className="w-full mt-4 min-h-[54px] py-3.5 px-4 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-base font-bold active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-            >
-              {pendingAction === 'repeat' ? (
-                <>{spinnerIcon}<span>Loading {repeatQty} RDS…</span></>
-              ) : (
-                <>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M17 2l4 4-4 4" /><path d="M3 11v-1a4 4 0 014-4h14" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 01-4 4H3" /></svg>
-                  <span>Reload {repeatQty} RDS</span>
-                  {redoAmmo && <span className="text-xs font-semibold opacity-90 truncate max-w-[160px]">· {redoAmmo.name}</span>}
-                </>
+            <div className={`mt-4 ${onSnapTarget && lastShot ? 'grid grid-cols-[1fr_56px] gap-2' : ''}`}>
+              <button
+                type="button"
+                onClick={repeatLastLoad}
+                disabled={isBusy || repeatQty <= 0}
+                aria-busy={pendingAction === 'repeat'}
+                aria-label={`Reload ${repeatQty} rounds${redoAmmo ? ` of ${redoAmmo.name}` : ''}`}
+                className="w-full min-h-[54px] py-3.5 px-4 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-base font-bold active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+              >
+                {pendingAction === 'repeat' ? (
+                  <>{spinnerIcon}<span>Loading {repeatQty} RDS…</span></>
+                ) : (
+                  <>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M17 2l4 4-4 4" /><path d="M3 11v-1a4 4 0 014-4h14" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 01-4 4H3" /></svg>
+                    <span>Reload {repeatQty} RDS</span>
+                    {redoAmmo && <span className="text-xs font-semibold opacity-90 truncate max-w-[140px]">· {redoAmmo.name}</span>}
+                  </>
+                )}
+              </button>
+              {onSnapTarget && lastShot && (
+                <button
+                  type="button"
+                  onClick={() => onSnapTarget(`${weapon.name} · ${lastShot.rounds} rds`)}
+                  disabled={isBusy || snappingTarget}
+                  aria-label="Snap target photo"
+                  title="Snap target photo"
+                  className="min-h-[54px] bg-neutral-900 hover:bg-neutral-800 dark:bg-white dark:hover:bg-neutral-200 text-white dark:text-neutral-900 rounded-xl active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+                >
+                  {snappingTarget ? (
+                    spinnerIcon
+                  ) : (
+                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                      <circle cx="12" cy="13" r="3" />
+                    </svg>
+                  )}
+                </button>
               )}
-            </button>
+            </div>
           ) : (
             <button
               type="button"
@@ -3708,6 +3736,41 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
   } | null>(null)
   const [dragOffsetPx, setDragOffsetPx] = useState(0)
   const [isDraggingDeck, setIsDraggingDeck] = useState(false)
+  const [weaponPhotos, setWeaponPhotos] = useState<PrimaryPhotoMap>({})
+  const [targetPhotosKey, setTargetPhotosKey] = useState(0)
+  const [snappingTarget, setSnappingTarget] = useState(false)
+  const snapCaptionRef = useRef<string>('')
+  const snapInputRef = useRef<HTMLInputElement | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    fetchPrimaryPhotos('weapon').then((map) => {
+      if (!cancelled) setWeaponPhotos(map)
+    })
+    return () => { cancelled = true }
+  }, [])
+
+  const triggerSnapTarget = (caption: string) => {
+    snapCaptionRef.current = caption
+    snapInputRef.current?.click()
+  }
+
+  const handleSnapFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0]
+    if (!file) return
+    setSnappingTarget(true)
+    try {
+      await uploadCompressedPhoto('range_day', session.id, file, {
+        caption: snapCaptionRef.current || undefined,
+      })
+      setTargetPhotosKey(k => k + 1)
+    } catch {
+      // Errors surface silently or can retry from strip
+    } finally {
+      setSnappingTarget(false)
+      if (snapInputRef.current) snapInputRef.current.value = ''
+    }
+  }
 
   useEffect(() => {
     return () => {
@@ -4198,6 +4261,9 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
                                 recentShot={recentShot}
                                 onUndoShot={(stringId) => undoRecentShot(w.id, stringId)}
                                 onDismissShot={() => dismissRecentShot(w.id)}
+                                primaryPhotoId={weaponPhotos[w.id]?.photoId ?? null}
+                                onSnapTarget={triggerSnapTarget}
+                                snappingTarget={snappingTarget}
                               />
                             )}
                           </div>
@@ -4205,6 +4271,22 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
                       })}
                     </div>
                   </div>
+
+                  {/* Live Session Targets Strip */}
+                  <input
+                    ref={snapInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    onChange={handleSnapFile}
+                    className="sr-only"
+                  />
+                  <PhotoGallery
+                    entityType="range_day"
+                    entityId={session.id}
+                    variant="strip"
+                    refreshKey={targetPhotosKey}
+                  />
 
                   {/* Deck 3: Compact status dock for 1-tap switching & at-a-glance gun status */}
                   {weapons.length > 1 && (
@@ -6451,6 +6533,11 @@ function AccessoryForm({
           <span>Currently mounted (uncheck for unmounted / rotation for this weapon)</span>
         </label>
       )}
+      {initial && (
+        <div className="pt-1">
+          <PhotoGallery entityType="accessory" entityId={initial.id} variant="single" />
+        </div>
+      )}
       <div className="flex gap-2 mt-1">
         <button type="submit" disabled={busy} className="text-xs px-3 py-1.5 bg-black text-white rounded-md cursor-pointer hover:opacity-80 disabled:opacity-40">
           {busy ? 'Saving…' : initial ? 'Save Gear' : 'Add Gear'}
@@ -7109,6 +7196,21 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
   const [weaponSort, setWeaponSort] = useState<'name' | 'fired' | 'recent'>('name')
   const [weaponView, setWeaponView] = usePersistedView('ay-armory-weapons-view')
   const [openMenuId, setOpenMenuId] = useState<number | null>(null)
+  const [weaponPhotos, setWeaponPhotos] = useState<PrimaryPhotoMap>({})
+  const [accessoryPhotos, setAccessoryPhotos] = useState<PrimaryPhotoMap>({})
+
+  useEffect(() => {
+    let cancelled = false
+    Promise.all([
+      fetchPrimaryPhotos('weapon'),
+      fetchPrimaryPhotos('accessory'),
+    ]).then(([wp, ap]) => {
+      if (cancelled) return
+      setWeaponPhotos(wp)
+      setAccessoryPhotos(ap)
+    })
+    return () => { cancelled = true }
+  }, [weapons, gearSummary])
 
   useEffect(() => {
     if (openMenuId == null) return
@@ -7431,13 +7533,25 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                 }}
                 className={`rounded-xl border shadow-sm hover:shadow-md p-5 flex flex-col h-full cursor-pointer transition-all ${cardSurface}`}
               >
-                <div className="flex items-start justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="text-lg font-bold text-neutral-900 dark:text-neutral-100 truncate">{w.name}</p>
-                    <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 truncate">
-                      {w.brand && <span className="font-medium">{w.brand} · </span>}
-                      <span className="capitalize">{w.type}</span> · {w.caliber}
-                    </p>
+                <div className="flex items-start justify-between gap-2.5">
+                  <div className="flex items-center gap-3 min-w-0">
+                    {weaponPhotos[w.id] && (
+                      <div className="relative w-14 h-14 rounded-lg overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 shrink-0">
+                        <AuthImage photoId={weaponPhotos[w.id].photoId} variant="thumb" alt={w.name} className="w-full h-full object-cover" />
+                        {weaponPhotos[w.id].count > 1 && (
+                          <span className="absolute bottom-0.5 right-0.5 px-1 py-0 rounded bg-black/70 text-white text-[9px] font-semibold tabular-nums">
+                            {weaponPhotos[w.id].count}
+                          </span>
+                        )}
+                      </div>
+                    )}
+                    <div className="min-w-0">
+                      <p className="text-lg font-bold text-neutral-900 dark:text-neutral-100 truncate">{w.name}</p>
+                      <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 truncate">
+                        {w.brand && <span className="font-medium">{w.brand} · </span>}
+                        <span className="capitalize">{w.type}</span> · {w.caliber}
+                      </p>
+                    </div>
                   </div>
                   <div className="shrink-0 flex items-center gap-1" onClick={e => e.stopPropagation()}>
                     {hasOverdue ? (
@@ -7651,8 +7765,14 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
               return (
                 <div key={acc.id} className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-sm flex flex-col gap-2">
                   <div className="flex items-start justify-between gap-2">
-                    <div className="min-w-0">
-                      <div className="flex items-center gap-1.5 flex-wrap">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      {accessoryPhotos[acc.id] && (
+                        <div className="w-10 h-10 rounded-lg overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 shrink-0">
+                          <AuthImage photoId={accessoryPhotos[acc.id].photoId} variant="thumb" alt={acc.name} className="w-full h-full object-cover" />
+                        </div>
+                      )}
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5 flex-wrap">
                         <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${meta.chipClass}`}>
                           {meta.badge}
                         </span>
@@ -7664,6 +7784,7 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                       </div>
                       <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 mt-1 truncate">{acc.name}</p>
                       {acc.brand && <p className="text-xs text-neutral-500 dark:text-neutral-400">{acc.brand}</p>}
+                    </div>
                     </div>
                   </div>
                   {acc.serialNumber && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">S/N: {acc.serialNumber}</p>}
@@ -7807,6 +7928,7 @@ const GUN_COLORS = ['#3b82f6', '#22c55e', '#f59e0b']
 function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
   weaponId: number; weapons?: Weapon[]; onBack: () => void; onRefresh: () => void
 }) {
+  const confirmDialog = useConfirm()
   const [weapon, setWeapon] = useState<Weapon | null>(null)
   const [history, setHistory] = useState<any>(null)
   const [maintenance, setMaintenance] = useState<WeaponMaintenanceData>({ schedules: [], logs: [] })
@@ -7975,6 +8097,21 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
         >
           ← Back
         </button>
+      </div>
+
+      {/* Photos (2A Hero + Filmstrip) */}
+      <div className="mb-6">
+        <PhotoGallery
+          entityType="weapon"
+          entityId={weaponId}
+          variant="hero"
+          confirmDelete={() => confirmDialog({
+            title: 'Delete photo?',
+            message: 'This photo will be permanently removed.',
+            confirmLabel: 'Delete',
+            destructive: true,
+          })}
+        />
       </div>
 
       {/* Weapon overview + ammo side by side on wide screens */}
@@ -8746,6 +8883,7 @@ function formatSessionDuration(started: Date | null, ended: Date | null): string
 }
 
 function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: () => void }) {
+  const confirmDialog = useConfirm()
   const [detail, setDetail] = useState<any>(null)
   const [txs, setTxs] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
@@ -8885,6 +9023,21 @@ function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: 
             <p className="text-2xl font-bold tabular-nums mt-0.5 text-neutral-900 dark:text-neutral-100">{sessionCostCents ? `$${(sessionCostCents / 100).toFixed(2)}` : '—'}</p>
           </div>
         </div>
+      </div>
+
+      {/* Target Photos */}
+      <div className="mb-6">
+        <PhotoGallery
+          entityType="range_day"
+          entityId={sessionId}
+          variant="grid"
+          confirmDelete={() => confirmDialog({
+            title: 'Delete target photo?',
+            message: 'This target photo will be permanently removed.',
+            confirmLabel: 'Delete',
+            destructive: true,
+          })}
+        />
       </div>
 
       {/* Rounds breakdown */}
@@ -9798,7 +9951,9 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
 
 function ExportImportTab({ onImported }: { onImported?: () => void }) {
   const confirmDialog = useConfirm()
+  const [exportFormat, setExportFormat] = useState<'zip' | 'json'>('zip')
   const [preview, setPreview] = useState<any>(null)
+  const [zipFile, setZipFile] = useState<File | null>(null)
   const [fileName, setFileName] = useState<string | null>(null)
   const [dragging, setDragging] = useState(false)
   const [mode, setMode] = useState<'merge' | 'replace'>('merge')
@@ -9823,26 +9978,53 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
     setStatus('')
     setStatusKind(null)
     try {
-      const res = await apiFetch('/export')
-      if (!res.ok) {
-        const d = await res.json().catch(() => ({ error: 'Failed' }))
-        setStatus(d.error || 'Export failed')
-        setStatusKind('error')
-        return
+      const dateStamp = new Date().toISOString().slice(0, 10)
+      if (exportFormat === 'zip') {
+        const token = localStorage.getItem(TOKEN_KEY)
+        const res = await fetch(`${API_BASE}/export/full`, {
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+        })
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({ error: 'Export failed' }))
+          setStatus(d.error || 'Full export failed')
+          setStatusKind('error')
+          return
+        }
+        const blob = await res.blob()
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `ay-armory-full-backup-${dateStamp}.zip`
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        URL.revokeObjectURL(url)
+        const sizeMb = (blob.size / (1024 * 1024)).toFixed(2)
+        setStatus(`Exported full backup (.zip, ${sizeMb} MB) with all armory data and photos.`)
+        setStatusKind('success')
+        recordBackup('export', `full .zip backup (${sizeMb} MB)`)
+      } else {
+        const res = await apiFetch('/export')
+        if (!res.ok) {
+          const d = await res.json().catch(() => ({ error: 'Failed' }))
+          setStatus(d.error || 'Export failed')
+          setStatusKind('error')
+          return
+        }
+        const data = await res.json()
+        const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
+        const url = URL.createObjectURL(blob)
+        const a = document.createElement('a')
+        a.href = url
+        a.download = `ay-armory-backup-${dateStamp}.json`
+        document.body.appendChild(a)
+        a.click()
+        a.remove()
+        URL.revokeObjectURL(url)
+        setStatus(`Exported ${data.weapons?.length ?? 0} weapons, ${data.weaponMagazines?.length ?? 0} mag sets, ${data.weaponAccessories?.length ?? 0} gear items, ${data.weaponMaintenanceSchedules?.length ?? 0} maintenance schedules, ${data.weaponMaintenanceLogs?.length ?? 0} maintenance logs, ${data.ammoTypes?.length ?? 0} ammo types, ${data.ammoTransactions?.length ?? 0} transactions`)
+        setStatusKind('success')
+        recordBackup('export', `${data.weapons?.length ?? 0} guns · ${data.ammoTypes?.length ?? 0} types · ${data.ammoTransactions?.length ?? 0} transactions`)
       }
-      const data = await res.json()
-      const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = `ay-armory-backup-${new Date().toISOString().slice(0, 10)}.json`
-      document.body.appendChild(a)
-      a.click()
-      a.remove()
-      URL.revokeObjectURL(url)
-      setStatus(`Exported ${data.weapons?.length ?? 0} weapons, ${data.weaponMagazines?.length ?? 0} mag sets, ${data.weaponAccessories?.length ?? 0} gear items, ${data.weaponMaintenanceSchedules?.length ?? 0} maintenance schedules, ${data.weaponMaintenanceLogs?.length ?? 0} maintenance logs, ${data.ammoTypes?.length ?? 0} ammo types, ${data.ammoTransactions?.length ?? 0} transactions`)
-      setStatusKind('success')
-      recordBackup('export', `${data.weapons?.length ?? 0} guns · ${data.ammoTypes?.length ?? 0} types · ${data.ammoTransactions?.length ?? 0} transactions`)
     } catch (err) {
       setStatus(err instanceof TypeError ? 'Failed to connect to server' : 'Export failed')
       setStatusKind('error')
@@ -9853,6 +10035,15 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
 
   const loadBackupFile = async (file: File) => {
     setFileName(file.name)
+    const isZip = file.name.toLowerCase().endsWith('.zip') || file.type === 'application/zip' || file.type === 'application/x-zip-compressed'
+    if (isZip) {
+      setZipFile(file)
+      setPreview(null)
+      setStatus('')
+      setStatusKind(null)
+      return
+    }
+    setZipFile(null)
     try {
       const text = await file.text()
       const json = JSON.parse(text)
@@ -9883,16 +10074,17 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
 
   const clearSelectedFile = () => {
     setPreview(null)
+    setZipFile(null)
     setFileName(null)
     if (fileRef.current) fileRef.current.value = ''
   }
 
   const handleImport = async () => {
-    if (!preview || busy) return
+    if ((!preview && !zipFile) || busy) return
     if (mode === 'replace') {
       const ok = await confirmDialog({
         title: 'Replace all armory data?',
-        message: 'All existing weapons, magazines, gear, maintenance schedules & logs, ammo types, transactions, and range days will be permanently deleted and replaced with this backup.',
+        message: 'All existing weapons, photos, magazines, gear, maintenance schedules & logs, ammo types, transactions, and range days will be permanently deleted and replaced with this backup.',
         confirmLabel: 'Replace everything',
         destructive: true,
       })
@@ -9902,20 +10094,35 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
     setStatus('')
     setStatusKind(null)
     try {
-      const res = await apiFetch('/import', {
-        method: 'POST',
-        body: JSON.stringify({ ...preview, mode }),
-      })
+      let res: Response
+      if (zipFile) {
+        const token = localStorage.getItem(TOKEN_KEY)
+        const form = new FormData()
+        form.set('file', zipFile)
+        form.set('mode', mode)
+        res = await fetch(`${API_BASE}/import/full`, {
+          method: 'POST',
+          headers: token ? { Authorization: `Bearer ${token}` } : {},
+          body: form,
+        })
+      } else {
+        res = await apiFetch('/import', {
+          method: 'POST',
+          body: JSON.stringify({ ...preview, mode }),
+        })
+      }
       const d = await res.json().catch(() => ({}))
       if (!res.ok) {
         setStatus(d.error || 'Import failed')
         setStatusKind('error')
         return
       }
-      setStatus(`Imported — weapons: ${d.imported?.weapons ?? 0}, mags: ${d.imported?.weaponMagazines ?? 0}, gear: ${d.imported?.weaponAccessories ?? 0}, schedules: ${d.imported?.weaponMaintenanceSchedules ?? 0}, maint logs: ${d.imported?.weaponMaintenanceLogs ?? 0}, ammoTypes: ${d.imported?.ammoTypes ?? 0}, sessions: ${d.imported?.rangeDaySessions ?? 0}, txs: ${d.imported?.transactions ?? 0} (${mode})`)
+      evictPhotoCache()
+      const photoPart = d.imported?.photos != null ? `, photos: ${d.imported.photos}` : ''
+      setStatus(`Imported — weapons: ${d.imported?.weapons ?? 0}${photoPart}, mags: ${d.imported?.weaponMagazines ?? 0}, gear: ${d.imported?.weaponAccessories ?? 0}, schedules: ${d.imported?.weaponMaintenanceSchedules ?? 0}, maint logs: ${d.imported?.weaponMaintenanceLogs ?? 0}, ammoTypes: ${d.imported?.ammoTypes ?? 0}, sessions: ${d.imported?.rangeDaySessions ?? 0}, txs: ${d.imported?.transactions ?? 0} (${mode})`)
       setStatusKind('success')
       clearSelectedFile()
-      recordBackup('import', `restored ${d.imported?.weapons ?? 0} guns · ${d.imported?.ammoTypes ?? 0} types (${mode})`)
+      recordBackup('import', `restored ${d.imported?.weapons ?? 0} guns${d.imported?.photos ? ` · ${d.imported.photos} photos` : ''} (${mode})`)
       onImported?.()
     } catch (err) {
       setStatus(err instanceof TypeError ? 'Failed to connect to server' : 'Import failed')
@@ -9928,7 +10135,7 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
   return (
     <div className="max-w-2xl">
       <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Backup &amp; Restore</h3>
-      <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">Export a versioned JSON backup to move to a new phone/app, then restore it into another account. Includes weapons, magazines &amp; gear, maintenance schedules &amp; logs, ammo types, transactions, range days — prices preserved in cents.</p>
+      <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">Export a full archive with photos (.zip) or a lightweight data-only backup (.json), then restore into any account.</p>
 
       <div className="mt-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-4 py-3 flex items-center gap-3">
         <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${lastBackup == null || backupStale ? 'bg-amber-500' : 'bg-green-600'}`} />
@@ -9945,22 +10152,60 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
         </div>
       </div>
 
+      {/* Export (4B-1 Format Cards) */}
       <div className="mt-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5">
         <h4 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">Export</h4>
-        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Downloads <span className="font-mono">ay-armory-backup-YYYY-MM-DD.json</span> (version 1, includes magazines, gear, and maintenance schedules &amp; history).</p>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 mt-3">
+          <button
+            type="button"
+            onClick={() => setExportFormat('zip')}
+            className={`text-left rounded-xl border p-3.5 cursor-pointer transition-colors ${
+              exportFormat === 'zip'
+                ? 'border-neutral-900 dark:border-white bg-neutral-50 dark:bg-neutral-800/80 ring-1 ring-neutral-900 dark:ring-white'
+                : 'border-neutral-200 dark:border-neutral-700 hover:border-neutral-300 dark:hover:border-neutral-600'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">Full Backup</span>
+              <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-neutral-200/80 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-200">.zip</span>
+            </div>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">All armory data + weapon, gear, and target photos.</p>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setExportFormat('json')}
+            className={`text-left rounded-xl border p-3.5 cursor-pointer transition-colors ${
+              exportFormat === 'json'
+                ? 'border-neutral-900 dark:border-white bg-neutral-50 dark:bg-neutral-800/80 ring-1 ring-neutral-900 dark:ring-white'
+                : 'border-neutral-200 dark:border-neutral-700 hover:border-neutral-300 dark:hover:border-neutral-600'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">Data Only</span>
+              <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-neutral-200/80 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-200">.json</span>
+            </div>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Lightweight JSON without images. 100% backwards-compatible.</p>
+          </button>
+        </div>
+
         <button
           type="button"
           onClick={handleExport}
           disabled={exporting}
-          className="mt-3 px-4 py-2 bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 rounded-lg text-sm font-medium hover:opacity-85 disabled:opacity-50 cursor-pointer transition-opacity"
+          className="mt-3.5 w-full sm:w-auto px-4 py-2 bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 rounded-lg text-sm font-medium hover:opacity-85 disabled:opacity-50 cursor-pointer transition-opacity"
         >
-          {exporting ? 'Exporting…' : 'Download Backup JSON'}
+          {exporting
+            ? 'Exporting…'
+            : exportFormat === 'zip'
+              ? 'Download Full Backup (.zip)'
+              : 'Download Data Backup (.json)'}
         </button>
       </div>
 
       <div className="mt-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5">
         <h4 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">Restore (Import)</h4>
-        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Pick a backup JSON exported from another account. Choose Merge (skip dupes) or Replace (wipe then restore).</p>
+        <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Pick a <span className="font-mono">.zip</span> full backup or <span className="font-mono">.json</span> data backup. Choose Merge (skip dupes) or Replace (wipe then restore).</p>
         <div className="flex gap-2 mt-3">
           <label className={`flex-1 flex items-center gap-2 px-3 py-2 border rounded-lg cursor-pointer transition-colors ${mode === 'merge' ? 'bg-neutral-900 text-white border-neutral-900 dark:bg-white dark:text-neutral-900 dark:border-white font-medium' : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800'}`}>
             <input type="radio" name="mode" checked={mode === 'merge'} onChange={() => setMode('merge')} className="accent-current" />
@@ -9972,7 +10217,7 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
           </label>
         </div>
 
-        <input ref={fileRef} type="file" accept=".json,application/json" onChange={onFile} className="sr-only" />
+        <input ref={fileRef} type="file" accept=".json,.zip,application/json,application/zip" onChange={onFile} className="sr-only" />
         <div
           role="button"
           tabIndex={0}
@@ -9995,37 +10240,47 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
           {fileName ? (
             <div className="mt-2">
               <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100 truncate">{fileName}</p>
-              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">Click or drop another JSON file to replace</p>
+              <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">Click or drop another .zip or .json file to replace</p>
             </div>
           ) : (
             <div className="mt-2">
-              <p className="text-sm font-medium text-neutral-700 dark:text-neutral-200">Drop backup JSON here, or click to browse</p>
-              <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-0.5">Accepts <span className="font-mono">.json</span> backup files</p>
+              <p className="text-sm font-medium text-neutral-700 dark:text-neutral-200">Drop backup archive here, or click to browse</p>
+              <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-0.5">Accepts <span className="font-mono">.zip</span> (with photos) or <span className="font-mono">.json</span> backup files</p>
             </div>
           )}
         </div>
 
-        {preview && (
+        {(preview || zipFile) && (
           <div className="mt-3 rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 p-3 text-xs">
             <div className="flex items-start justify-between gap-2">
-              <p className="font-semibold text-neutral-900 dark:text-neutral-100">Preview — v{preview.version} exported {preview.exportedAt ? new Date(preview.exportedAt).toLocaleString() : ''}</p>
+              <p className="font-semibold text-neutral-900 dark:text-neutral-100">
+                {zipFile
+                  ? `Full Archive (.zip) · ${(zipFile.size / (1024 * 1024)).toFixed(2)} MB`
+                  : `Preview — v${preview.version} exported ${preview.exportedAt ? new Date(preview.exportedAt).toLocaleString() : ''}`}
+              </p>
               <button type="button" onClick={clearSelectedFile} className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200 cursor-pointer shrink-0">Clear</button>
             </div>
-            <p className="text-neutral-500 dark:text-neutral-400 mt-1">
-              {preview.weapons?.length ?? 0} weapons ·{' '}
-              {(Array.isArray(preview.weaponMagazines) || Array.isArray(preview.weaponAccessories)) && (
-                <>
-                  {preview.weaponMagazines?.length ?? 0} mag sets · {preview.weaponAccessories?.length ?? 0} gear ·{' '}
-                </>
-              )}
-              {Array.isArray(preview.weaponMaintenanceSchedules)
-                ? `${preview.weaponMaintenanceSchedules.length} schedules · ${preview.weaponMaintenanceLogs?.length ?? 0} maint logs`
-                : `${preview.weaponCleanings?.length ?? 0} cleanings`}{' '}
-              · {preview.ammoTypes?.length ?? 0} ammo types · {preview.ammoTransactions?.length ?? 0} transactions · {preview.rangeDaySessions?.length ?? 0} range days
-            </p>
+            {zipFile ? (
+              <p className="text-neutral-500 dark:text-neutral-400 mt-1">
+                Restores armory data and re-imports all embedded photos with remapped IDs.
+              </p>
+            ) : (
+              <p className="text-neutral-500 dark:text-neutral-400 mt-1">
+                {preview.weapons?.length ?? 0} weapons ·{' '}
+                {(Array.isArray(preview.weaponMagazines) || Array.isArray(preview.weaponAccessories)) && (
+                  <>
+                    {preview.weaponMagazines?.length ?? 0} mag sets · {preview.weaponAccessories?.length ?? 0} gear ·{' '}
+                  </>
+                )}
+                {Array.isArray(preview.weaponMaintenanceSchedules)
+                  ? `${preview.weaponMaintenanceSchedules.length} schedules · ${preview.weaponMaintenanceLogs?.length ?? 0} maint logs`
+                  : `${preview.weaponCleanings?.length ?? 0} cleanings`}{' '}
+                · {preview.ammoTypes?.length ?? 0} ammo types · {preview.ammoTransactions?.length ?? 0} transactions · {preview.rangeDaySessions?.length ?? 0} range days
+              </p>
+            )}
             {mode === 'replace' && (
               <p className="mt-2 text-red-600 dark:text-red-400 font-medium">
-                Warning: Replace mode permanently deletes your current armory data before restoring.
+                Warning: Replace mode permanently deletes your current armory data and photos before restoring.
               </p>
             )}
             <button
@@ -10038,7 +10293,7 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
                   : 'bg-blue-600 hover:bg-blue-700'
               }`}
             >
-              {busy ? 'Importing…' : `Import as ${mode}`}
+              {busy ? 'Importing…' : `Import ${zipFile ? 'Full Archive ' : ''}as ${mode}`}
             </button>
           </div>
         )}
@@ -11123,6 +11378,7 @@ function AppInner() {
 
   const handleLogout = () => {
     localStorage.removeItem(TOKEN_KEY)
+    evictPhotoCache()
     setUser(null)
     setActiveSession(null)
     setPage('dashboard')
