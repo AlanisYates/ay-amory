@@ -2713,7 +2713,16 @@ function ConfirmEndModal({ bag, strings, weapons, ammoTypes, rangeGear, onConfir
   )
 }
 
-function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction, typeForId, lastLoad, onSetLastLoad }: {
+const WEAPON_DECK_ACCENTS = ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'] as const
+
+type RecentShotConfirm = {
+  rounds: number
+  stringId?: number
+  nonce: number
+  undone?: boolean
+}
+
+function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction, typeForId, lastLoad, onSetLastLoad, accentColor, deckPosition, recentShot, onUndoShot, onDismissShot }: {
   weapon: Weapon
   bag: BagItem[]
   ammoTypes: AmmoType[]
@@ -2723,6 +2732,11 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
   typeForId: (id: number) => AmmoType | undefined
   lastLoad: { ammoTypeId: number; quantity: number } | null
   onSetLastLoad: (v: { ammoTypeId: number; quantity: number } | null) => void
+  accentColor?: string
+  deckPosition?: { index: number; total: number }
+  recentShot?: RecentShotConfirm | null
+  onUndoShot?: (stringId: number) => Promise<void>
+  onDismissShot?: () => void
 }) {
   const [ammoTypeId, setAmmoTypeId] = useState<number>(bag[0]?.ammoTypeId ?? 0)
   const [rounds, setRounds] = useState(0)
@@ -2734,8 +2748,10 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
   const [showEndDialog, setShowEndDialog] = useState(false)
   const [showPartial, setShowPartial] = useState(false)
   const [showBreakdown, setShowBreakdown] = useState(false)
-  const [toast, setToast] = useState<string | null>(null)
+  const [undoing, setUndoing] = useState(false)
   useNow(30000)
+
+  const holdingShotConfirm = !!recentShot && !recentShot.undone
 
   useEffect(() => {
     if (stage === 'load') {
@@ -2752,19 +2768,15 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
         const next = loaded.find(g => g.rounds > 0)
         if (next) setAmmoTypeId(next.ammoTypeId)
       }
-      // auto-flip to load when nothing left to shoot
-      if (stage === 'shoot' && loaded.every(g => g.rounds === 0) && loaded.length > 0) {
-        // keep stage as shoot but will show empty; parent will handle via act
-      }
     }
   }, [bag, gunLoaded, ammoTypeId, stage])
 
   const loaded = gunLoaded.filter(g => g.weaponId === weapon.id)
   useEffect(() => {
-    if (stage === 'shoot' && loaded.length === 0) {
+    if (stage === 'shoot' && loaded.length === 0 && !holdingShotConfirm) {
       setStage('load')
     }
-  }, [loaded, stage])
+  }, [loaded, stage, holdingShotConfirm])
   const availableMatch = bag.filter(b => {
     const t = typeForId(b.ammoTypeId)
     return !!t && t.caliber === weapon.caliber && b.inBag > 0
@@ -2807,14 +2819,15 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
     setShowPartial(false)
     if (action === 'load') {
       setStage('shoot')
-    } else if (action === 'shoot' && useAll) {
-      const remaining = loadedForAmmo - amount
-      if (remaining <= 0) setStage('load')
-      setToast(`Shot ${amount} RDS`)
-      setTimeout(() => setToast(null), 2200)
-    } else if (action === 'shoot') {
-      setToast(`Shot ${amount} RDS`)
-      setTimeout(() => setToast(null), 2000)
+    }
+  }
+  const handleUndo = async () => {
+    if (!recentShot?.stringId || !onUndoShot || undoing) return
+    setUndoing(true)
+    try {
+      await onUndoShot(recentShot.stringId)
+    } finally {
+      setUndoing(false)
     }
   }
   const endRound = () => {
@@ -2868,7 +2881,10 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
 
   return (
     <>
-    <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 flex flex-col">
+    <div className="relative overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 flex flex-col">
+      {accentColor && (
+        <div className="absolute top-0 left-0 right-0 h-1" style={{ backgroundColor: accentColor }} aria-hidden="true" />
+      )}
       {/* Weapon hero top, Loaded/Fired underneath like before */}
       <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-6 py-5 text-center">
         <div className="mx-auto w-full max-w-[220px] h-24 rounded-xl border border-dashed border-neutral-300 dark:border-neutral-600 bg-neutral-50 dark:bg-neutral-800 flex items-center justify-center text-[11px] text-neutral-400 dark:text-neutral-500">
@@ -2876,7 +2892,16 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
         </div>
         <p className="text-lg font-bold text-neutral-900 dark:text-neutral-100 mt-3">{weapon.name}</p>
         <div className="flex items-center justify-center gap-2 mt-2">
-          <span className="text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 px-2.5 py-1 rounded-full">{weapon.caliber}</span>
+          <span
+            className="text-xs font-semibold px-2.5 py-1 rounded-full tabular-nums"
+            style={accentColor ? {
+              backgroundColor: `${accentColor}1a`,
+              color: accentColor,
+              border: `1px solid ${accentColor}4d`,
+            } : undefined}
+          >
+            {weapon.caliber}{deckPosition && deckPosition.total > 1 ? ` · ${deckPosition.index + 1}/${deckPosition.total}` : ''}
+          </span>
           <span className="text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 px-2.5 py-1 rounded-full capitalize">{weapon.type}</span>
         </div>
         {firedTotal > 0 && (
@@ -2905,26 +2930,18 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
           </div>
         )}
       </div>
-      {toast && (
-        <div role="status" className="mt-3 flex items-center justify-center gap-2 rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm font-medium text-green-700 dark:bg-green-950 dark:border-green-800 dark:text-green-300">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M5 13l4 4L19 7" /></svg>
-          <span>{toast}</span>
-        </div>
-      )}
-      {/* Persistent round status — survives distraction AND refresh (never toast-only).
-          "Nothing shot yet" is claimed ONLY when no shot is recorded at all;
-          otherwise we show both timestamps and let the user judge. */}
+      {/* Persistent round-in-progress status (only while rounds remain loaded — shot confirmation now lives inline on the Shoot button) */}
       {loadIsPending ? (
         <div role="status" className="mt-3 flex items-center justify-center gap-2 rounded-lg bg-amber-50 border border-amber-300 px-3 py-2.5 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:border-amber-700 dark:text-amber-200">
           <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
           <span>Round in progress — {remainingTotal} loaded{lastLoadAt ? ` · ${relativeTime(lastLoadAt)}` : ''}{!lastShot ? ' · nothing shot yet' : ` · last shot ${relativeTime(lastShot.occurredAt)}`}</span>
         </div>
-      ) : lastShot && (
-        <div role="status" className="mt-3 flex items-center justify-center gap-2 rounded-lg bg-green-50 border border-green-200 px-3 py-2 text-sm font-medium text-green-700 dark:bg-green-950 dark:border-green-800 dark:text-green-300">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M5 13l4 4L19 7" /></svg>
-          <span>Last: shot {lastShot.rounds} RDS · {relativeTime(lastShot.occurredAt)}{remainingTotal > 0 ? ` · ${remainingTotal} still loaded` : ''}</span>
+      ) : remainingTotal > 0 && lastShot ? (
+        <div role="status" className="mt-3 flex items-center justify-center gap-2 rounded-lg bg-amber-50/70 border border-amber-200 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:border-amber-800 dark:text-amber-200">
+          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
+          <span>{remainingTotal} RDS still loaded · last shot {relativeTime(lastShot.occurredAt)}</span>
         </div>
-      )}
+      ) : null}
       <div className="mt-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 p-3">
         <div className="mb-3">
           {inventoryItems.length > 1 ? (
@@ -2995,8 +3012,6 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
               const err = await onAction('load', weapon.id, lastLoad.ammoTypeId, lastLoad.quantity, '')
               if (err) { setError(err); return }
               setStage('shoot')
-              setToast(`Loaded ${lastLoad.quantity} RDS`)
-              setTimeout(() => setToast(null), 2200)
             }} disabled={!canRedo}
               aria-label={`Repeat last load: ${lastLoad.quantity} rounds${redoAmmo ? ` of ${redoAmmo.name}` : ''}`}
               className="w-full mt-2 min-h-[48px] py-3 bg-amber-100 dark:bg-amber-950 border-2 border-amber-400 dark:border-amber-600 rounded-xl text-base font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-200 dark:hover:bg-amber-900 cursor-pointer disabled:opacity-40 flex items-center justify-center gap-2">
@@ -3009,15 +3024,50 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
       ) : (
         <>
           <div className="flex mt-4 rounded-xl overflow-hidden border border-neutral-200 dark:border-neutral-700">
-            <button type="button" onClick={() => act('shoot', true)}
-              disabled={loadedForAmmo === 0}
-              className="flex-1 py-5 bg-red-600 text-white text-lg font-bold hover:bg-red-700 cursor-pointer disabled:opacity-40 flex items-center justify-center">
-              Shoot All — {loadedForAmmo.toLocaleString()} RDS
-            </button>
-            <button type="button" onClick={() => setShowPartial(v => !v)} aria-label="Partial shoot options"
-              className="w-12 bg-red-700 hover:bg-red-800 text-white flex items-center justify-center border-l border-red-800 cursor-pointer shrink-0">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`transition-transform ${showPartial ? 'rotate-180' : ''}`}><path d="M6 9l6 6 6-6" /></svg>
-            </button>
+            {holdingShotConfirm && recentShot ? (
+              <div
+                role="status"
+                aria-live="polite"
+                className="flex-1 py-4 px-4 bg-green-600 text-white text-base sm:text-lg font-bold transition-colors duration-200 flex items-center justify-center gap-2.5 min-h-[68px]"
+              >
+                <button
+                  type="button"
+                  onClick={() => onDismissShot?.()}
+                  className="inline-flex items-center gap-2 cursor-pointer focus:outline-none"
+                  title="Dismiss confirmation"
+                >
+                  <svg key={recentShot.nonce} width="18" height="18" viewBox="0 0 18 18" className="-rotate-90 shrink-0" aria-hidden="true">
+                    <circle cx="9" cy="9" r="7" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="2.2" />
+                    <circle cx="9" cy="9" r="7" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeDasharray="44" className="range-ring-run" />
+                  </svg>
+                  <span>✓ Shot {recentShot.rounds.toLocaleString()} RDS</span>
+                </button>
+                {recentShot.stringId != null && onUndoShot && (
+                  <button
+                    type="button"
+                    onClick={handleUndo}
+                    disabled={undoing}
+                    className="ml-1 px-2.5 py-1 rounded-lg border border-white/40 bg-black/20 hover:bg-black/35 text-xs sm:text-sm font-bold text-white cursor-pointer disabled:opacity-50 transition-colors shrink-0"
+                  >
+                    {undoing ? 'Undoing…' : 'Undo'}
+                  </button>
+                )}
+              </div>
+            ) : (
+              <>
+                <button type="button" onClick={() => act('shoot', true)}
+                  disabled={loadedForAmmo === 0}
+                  className="flex-1 py-5 bg-red-600 text-white text-lg font-bold hover:bg-red-700 active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-40 flex items-center justify-center min-h-[68px]">
+                  {recentShot?.undone
+                    ? `Undone — Shoot All — ${loadedForAmmo.toLocaleString()} RDS`
+                    : `Shoot All — ${loadedForAmmo.toLocaleString()} RDS`}
+                </button>
+                <button type="button" onClick={() => setShowPartial(v => !v)} aria-label="Partial shoot options"
+                  className="w-12 bg-red-700 hover:bg-red-800 text-white flex items-center justify-center border-l border-red-800 cursor-pointer shrink-0">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`transition-transform ${showPartial ? 'rotate-180' : ''}`}><path d="M6 9l6 6 6-6" /></svg>
+                </button>
+              </>
+            )}
           </div>
           {error && <p className="text-red-500 text-xs mt-2">{error}</p>}
           {showPartial && (
@@ -3323,20 +3373,34 @@ function AddAmmoModal({ ammoTypes, caption, onSubmit, onClose, allowNew = true }
 // Full-card empty state for a gun with nothing left (0 loaded + 0 in bag for
 // its caliber). Rendered INSTEAD of the firing card — a state, not a modal —
 // so it shows once and never nags. Offers the next gun with ammo in one tap.
-function OutOfAmmoCard({ weapon, firedTotal, lastShotAt, next, onNext, onBuyMore }: {
+function OutOfAmmoCard({ weapon, firedTotal, lastShotAt, next, onNext, onBuyMore, accentColor, deckPosition }: {
   weapon: Weapon
   firedTotal: number
   lastShotAt: string | null
   next: { weapon: Weapon; readyRounds: number } | null
   onNext: () => void
   onBuyMore: () => void
+  accentColor?: string
+  deckPosition?: { index: number; total: number }
 }) {
   return (
-    <div className="rounded-xl border-2 border-red-200 dark:border-red-800 bg-white dark:bg-neutral-900 p-4 flex flex-col">
+    <div className="relative overflow-hidden rounded-xl border-2 border-red-200 dark:border-red-800 bg-white dark:bg-neutral-900 p-4 flex flex-col">
+      {accentColor && (
+        <div className="absolute top-0 left-0 right-0 h-1" style={{ backgroundColor: accentColor }} aria-hidden="true" />
+      )}
       <div className="rounded-xl bg-red-50 dark:bg-red-950 px-6 py-5 text-center">
         <p className="text-lg font-bold text-neutral-900 dark:text-neutral-100">{weapon.name}</p>
         <div className="flex items-center justify-center gap-2 mt-2">
-          <span className="text-xs bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 px-2.5 py-1 rounded-full">{weapon.caliber}</span>
+          <span
+            className="text-xs font-semibold px-2.5 py-1 rounded-full tabular-nums"
+            style={accentColor ? {
+              backgroundColor: `${accentColor}1a`,
+              color: accentColor,
+              border: `1px solid ${accentColor}4d`,
+            } : undefined}
+          >
+            {weapon.caliber}{deckPosition && deckPosition.total > 1 ? ` · ${deckPosition.index + 1}/${deckPosition.total}` : ''}
+          </span>
           <span className="text-xs bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 px-2.5 py-1 rounded-full capitalize">{weapon.type}</span>
         </div>
         <p className="text-2xl font-bold text-red-600 mt-3">Out of ammo</p>
@@ -3388,6 +3452,43 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
   const [gearOpen, setGearOpen] = useState(false)
   const gearSectionRef = useRef<HTMLElement | null>(null)
   const [activeWeaponId, setActiveWeaponId] = useState<number | null>(null)
+  const [recentShotByWeapon, setRecentShotByWeapon] = useState<Record<number, RecentShotConfirm>>({})
+  const shotTimersRef = useRef<Record<number, number>>({})
+  const deckViewportRef = useRef<HTMLDivElement | null>(null)
+  const dragStateRef = useRef<{
+    pointerId: number
+    startX: number
+    startY: number
+    locked: 'x' | 'y' | null
+    dx: number
+  } | null>(null)
+  const [dragOffsetPx, setDragOffsetPx] = useState(0)
+  const [isDraggingDeck, setIsDraggingDeck] = useState(false)
+
+  useEffect(() => {
+    return () => {
+      for (const t of Object.values(shotTimersRef.current)) window.clearTimeout(t)
+      shotTimersRef.current = {}
+    }
+  }, [])
+
+  const clearShotTimer = (weaponId: number) => {
+    const existing = shotTimersRef.current[weaponId]
+    if (existing != null) {
+      window.clearTimeout(existing)
+      delete shotTimersRef.current[weaponId]
+    }
+  }
+
+  const dismissRecentShot = (weaponId: number) => {
+    clearShotTimer(weaponId)
+    setRecentShotByWeapon(prev => {
+      if (!(weaponId in prev)) return prev
+      const next = { ...prev }
+      delete next[weaponId]
+      return next
+    })
+  }
   // Redo-last memory, persisted per session so a refresh doesn't lose it.
   // Validated on read; cleared on End Range Day so revisits don't offer stale repeats.
   const lastLoadKey = `ay-armory-last-load:${initialSession.id}`
@@ -3460,7 +3561,26 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
     const data = await res.json()
     setBag(data.bag ?? [])
     setGunLoaded(data.gunLoaded ?? [])
-    if (action === 'shoot' && data.string) setStrings(prev => [...prev, data.string])
+    if (action === 'shoot' && data.string) {
+      setStrings(prev => [...prev, data.string])
+      clearShotTimer(weaponId)
+      const nonce = Date.now()
+      setRecentShotByWeapon(prev => ({
+        ...prev,
+        [weaponId]: { rounds, stringId: data.string.id, nonce },
+      }))
+      shotTimersRef.current[weaponId] = window.setTimeout(() => {
+        delete shotTimersRef.current[weaponId]
+        setRecentShotByWeapon(prev => {
+          if (prev[weaponId]?.nonce !== nonce) return prev
+          const next = { ...prev }
+          delete next[weaponId]
+          return next
+        })
+      }, 3000)
+    } else if (action === 'load') {
+      dismissRecentShot(weaponId)
+    }
     if (action === 'return') setStrings(prev => [...prev, ...(data.strings ?? [])])
     return null
   }
@@ -3472,7 +3592,32 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
       setBag(data.bag ?? [])
       setGunLoaded(data.gunLoaded ?? [])
       setStrings(data.strings ?? [])
+      return true
     }
+    return false
+  }
+
+  const undoRecentShot = async (weaponId: number, stringId: number) => {
+    clearShotTimer(weaponId)
+    const ok = await deleteString(stringId)
+    if (!ok) {
+      dismissRecentShot(weaponId)
+      return
+    }
+    const nonce = Date.now()
+    setRecentShotByWeapon(prev => ({
+      ...prev,
+      [weaponId]: { rounds: 0, nonce, undone: true },
+    }))
+    shotTimersRef.current[weaponId] = window.setTimeout(() => {
+      delete shotTimersRef.current[weaponId]
+      setRecentShotByWeapon(prev => {
+        if (prev[weaponId]?.nonce !== nonce) return prev
+        const next = { ...prev }
+        delete next[weaponId]
+        return next
+      })
+    }, 1200)
   }
 
   const handleAddAmmo = async (rows: AddAmmoRow[], note: string) => {
@@ -3642,19 +3787,25 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
       </header>
 
       <main className="mx-auto max-w-4xl px-4 sm:px-6 py-6 sm:py-8 space-y-8">
-        {/* Per-weapon Load / Shoot / Return — single active focus */}
+        {/* Per-weapon Load / Shoot / Return — Deck 3 swipeable deck + compact status dock */}
         <section>
-          <h2 className="text-lg font-semibold mb-3">Weapons</h2>
+          <div className="flex items-baseline justify-between gap-2 mb-3">
+            <h2 className="text-lg font-semibold">Weapons</h2>
+            {weapons.length > 1 && (() => {
+              const currentIdx = Math.max(0, weapons.findIndex(w => w.id === (activeWeaponId ?? weapons[0]?.id)))
+              return (
+                <span className="text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">
+                  Swipe or tap · {currentIdx + 1} / {weapons.length}
+                </span>
+              )
+            })()}
+          </div>
           {weapons.length === 0 ? (
             <p className="text-neutral-400 dark:text-neutral-500 text-sm">No weapons selected for this range day.</p>
           ) : (
             (() => {
-              const ordered = [...weapons].sort((a, b) => {
-                if (a.id === activeWeaponId) return -1
-                if (b.id === activeWeaponId) return 1
-                return 0
-              })
-              const activeId = activeWeaponId ?? ordered[0]?.id ?? null
+              const activeId = activeWeaponId ?? weapons[0]?.id ?? null
+              const activeIdx = Math.max(0, weapons.findIndex(w => w.id === activeId))
               const ammoFor = (ww: Weapon) => {
                 const loaded = gunLoaded.filter(g => g.weaponId === ww.id).reduce((s, g) => s + g.rounds, 0)
                 const inBag = bag.filter(b => {
@@ -3663,57 +3814,205 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
                 }).reduce((s, b) => s + b.inBag, 0)
                 return { loaded, inBag, total: loaded + inBag }
               }
-              // Next gun with ammo after the active one (wraps around).
-              const activeIdx = Math.max(0, ordered.findIndex(w => w.id === activeId))
-              let nextWithAmmo: { weapon: Weapon; readyRounds: number } | null = null
-              for (let i = 1; i <= ordered.length; i++) {
-                const cand = ordered[(activeIdx + i) % ordered.length]
-                if (cand.id === activeId) continue
-                const a = ammoFor(cand)
-                if (a.total > 0) { nextWithAmmo = { weapon: cand, readyRounds: a.total }; break }
+              const nextWithAmmoFor = (idx: number) => {
+                for (let i = 1; i <= weapons.length; i++) {
+                  const cand = weapons[(idx + i) % weapons.length]
+                  if (cand.id === weapons[idx].id) continue
+                  const a = ammoFor(cand)
+                  if (a.total > 0) return { weapon: cand, readyRounds: a.total }
+                }
+                return null
               }
+
+              const onDeckPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+                if (weapons.length <= 1) return
+                if (e.pointerType === 'mouse' && e.button !== 0) return
+                const target = e.target as HTMLElement | null
+                if (target?.closest('button, input, select, textarea, a, label, [role="button"]')) return
+                dragStateRef.current = {
+                  pointerId: e.pointerId,
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  locked: null,
+                  dx: 0,
+                }
+              }
+
+              const onDeckPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+                const st = dragStateRef.current
+                if (!st || st.pointerId !== e.pointerId) return
+                const dx = e.clientX - st.startX
+                const dy = e.clientY - st.startY
+                if (st.locked === null) {
+                  if (Math.abs(dx) < 8 && Math.abs(dy) < 8) return
+                  if (Math.abs(dy) > Math.abs(dx)) {
+                    st.locked = 'y'
+                    return
+                  }
+                  st.locked = 'x'
+                  setIsDraggingDeck(true)
+                  try { deckViewportRef.current?.setPointerCapture(e.pointerId) } catch { /* ignore */ }
+                }
+                if (st.locked !== 'x') return
+                st.dx = dx
+                const atStart = activeIdx === 0 && dx > 0
+                const atEnd = activeIdx === weapons.length - 1 && dx < 0
+                setDragOffsetPx(atStart || atEnd ? dx * 0.25 : dx)
+              }
+
+              const finishDeckDrag = (e: React.PointerEvent<HTMLDivElement>) => {
+                const st = dragStateRef.current
+                if (!st || st.pointerId !== e.pointerId) return
+                dragStateRef.current = null
+                if (st.locked === 'x') {
+                  const width = deckViewportRef.current?.clientWidth || 320
+                  const threshold = Math.min(72, width * 0.16)
+                  if (st.dx < -threshold && activeIdx < weapons.length - 1) {
+                    setActiveWeaponId(weapons[activeIdx + 1].id)
+                  } else if (st.dx > threshold && activeIdx > 0) {
+                    setActiveWeaponId(weapons[activeIdx - 1].id)
+                  }
+                }
+                setIsDraggingDeck(false)
+                setDragOffsetPx(0)
+              }
+
+              const onDeckKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+                if (weapons.length <= 1) return
+                const target = e.target as HTMLElement | null
+                if (target?.closest('input, textarea, select')) return
+                if (e.key === 'ArrowRight' && activeIdx < weapons.length - 1) {
+                  e.preventDefault()
+                  setActiveWeaponId(weapons[activeIdx + 1].id)
+                } else if (e.key === 'ArrowLeft' && activeIdx > 0) {
+                  e.preventDefault()
+                  setActiveWeaponId(weapons[activeIdx - 1].id)
+                }
+              }
+
               return (
-                <div className="flex flex-col gap-3">
-                  {ordered.map(w => {
-                    const isActive = w.id === activeId
-                    const loadedForW = gunLoaded.filter(g => g.weaponId === w.id).reduce((s, g) => s + g.rounds, 0)
-                    const hasBagForCaliber = bag.some(b => {
-                      const t = typeForId(b.ammoTypeId)
-                      return !!t && t.caliber === w.caliber && b.inBag > 0
-                    })
-                    const isOut = loadedForW === 0 && !hasBagForCaliber
-                    const isLoaded = loadedForW > 0
-                    const wStrings = strings.filter(s => s.weaponId === w.id)
-                    const wFired = wStrings.reduce((s, x) => s + x.rounds, 0)
-                    const wLastShotAt = wStrings.length
-                      ? wStrings.reduce((a, b) => (new Date(a.occurredAt) > new Date(b.occurredAt) ? a : b)).occurredAt
-                      : null
-                    return (
-                      <div key={w.id} onClick={() => !isActive && setActiveWeaponId(w.id)}
-                        role={!isActive ? 'button' : undefined} tabIndex={!isActive ? 0 : undefined}
-                        aria-label={!isActive ? `Switch to ${w.name}` : undefined}
-                        onKeyDown={!isActive ? (e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setActiveWeaponId(w.id) } }) : undefined}
-                        className={isActive ? '' : 'cursor-pointer'}>
-                        {isActive ? (
-                          isOut ? (
-                            <OutOfAmmoCard weapon={w} firedTotal={wFired} lastShotAt={wLastShotAt}
-                              next={nextWithAmmo} onNext={() => nextWithAmmo && setActiveWeaponId(nextWithAmmo.weapon.id)}
-                              onBuyMore={() => setShowAcquire(true)} />
-                          ) : (
-                            <WeaponRangeCard weapon={w} bag={bag} ammoTypes={ammoTypes} gunLoaded={gunLoaded} strings={strings} onAction={doAction} typeForId={typeForId} lastLoad={lastLoadByWeapon[w.id] ?? null} onSetLastLoad={v => setLastLoadByWeapon(m => { const n = { ...m }; if (v) n[w.id] = v; else delete n[w.id]; return n })} />
-                          )
-                        ) : (
-                          <div className={`rounded-xl border p-3 flex items-center justify-between ${isOut ? 'border-red-200 bg-red-50 opacity-100 dark:border-red-800 dark:bg-red-950' : isLoaded ? 'border-amber-300 bg-amber-50 opacity-100 dark:border-amber-700 dark:bg-amber-950' : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 opacity-60 hover:opacity-100'}`}>
-                            <div>
-                              <p className={`text-sm font-semibold ${isOut ? 'text-red-700 dark:text-red-300' : isLoaded ? 'text-amber-800 dark:text-amber-200' : 'text-neutral-900 dark:text-neutral-100'}`}>{w.name}</p>
-                              <p className={`text-xs ${isOut ? 'text-red-500 dark:text-red-400' : isLoaded ? 'text-amber-700 dark:text-amber-300' : 'text-neutral-500 dark:text-neutral-400'}`}>{w.caliber} · {w.type}{isOut ? ' · Out of ammo' : isLoaded ? ' · Loaded' : ''}</p>
-                            </div>
-                            <span className={`text-xs px-2.5 py-1 rounded-full font-bold border ${isOut ? 'bg-red-100 text-red-700 border-red-200 dark:bg-red-900 dark:text-red-200 dark:border-red-800' : isLoaded ? 'bg-amber-500 text-white border-amber-500' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 border-neutral-200 dark:border-neutral-700'}`}>{isOut ? 'Out' : `${loadedForW} RDS`}</span>
+                <div className="flex flex-col gap-3" onKeyDown={onDeckKeyDown}>
+                  <div
+                    ref={deckViewportRef}
+                    onPointerDown={onDeckPointerDown}
+                    onPointerMove={onDeckPointerMove}
+                    onPointerUp={finishDeckDrag}
+                    onPointerCancel={finishDeckDrag}
+                    className={`overflow-hidden rounded-xl touch-pan-y ${weapons.length > 1 ? (isDraggingDeck ? 'cursor-grabbing select-none' : 'cursor-grab') : ''}`}
+                  >
+                    <div
+                      className={`range-deck-track flex items-start ${isDraggingDeck ? 'dragging' : ''}`}
+                      style={{ transform: `translateX(calc(${-activeIdx * 100}% + ${dragOffsetPx}px))` }}
+                    >
+                      {weapons.map((w, idx) => {
+                        const isActive = idx === activeIdx
+                        const accentColor = WEAPON_DECK_ACCENTS[idx % WEAPON_DECK_ACCENTS.length]
+                        const loadedForW = gunLoaded.filter(g => g.weaponId === w.id).reduce((s, g) => s + g.rounds, 0)
+                        const hasBagForCaliber = bag.some(b => {
+                          const t = typeForId(b.ammoTypeId)
+                          return !!t && t.caliber === w.caliber && b.inBag > 0
+                        })
+                        const recentShot = recentShotByWeapon[w.id] ?? null
+                        const isOut = loadedForW === 0 && !hasBagForCaliber && !(recentShot && !recentShot.undone)
+                        const wStrings = strings.filter(s => s.weaponId === w.id)
+                        const wFired = wStrings.reduce((s, x) => s + x.rounds, 0)
+                        const wLastShotAt = wStrings.length
+                          ? wStrings.reduce((a, b) => (new Date(a.occurredAt) > new Date(b.occurredAt) ? a : b)).occurredAt
+                          : null
+                        const nextWithAmmo = nextWithAmmoFor(idx)
+                        return (
+                          <div key={w.id} className="w-full shrink-0" aria-hidden={!isActive}>
+                            {isOut ? (
+                              <OutOfAmmoCard
+                                weapon={w}
+                                firedTotal={wFired}
+                                lastShotAt={wLastShotAt}
+                                next={nextWithAmmo}
+                                onNext={() => nextWithAmmo && setActiveWeaponId(nextWithAmmo.weapon.id)}
+                                onBuyMore={() => setShowAcquire(true)}
+                                accentColor={accentColor}
+                                deckPosition={{ index: idx, total: weapons.length }}
+                              />
+                            ) : (
+                              <WeaponRangeCard
+                                weapon={w}
+                                bag={bag}
+                                ammoTypes={ammoTypes}
+                                gunLoaded={gunLoaded}
+                                strings={strings}
+                                onAction={doAction}
+                                typeForId={typeForId}
+                                lastLoad={lastLoadByWeapon[w.id] ?? null}
+                                onSetLastLoad={v => setLastLoadByWeapon(m => { const n = { ...m }; if (v) n[w.id] = v; else delete n[w.id]; return n })}
+                                accentColor={accentColor}
+                                deckPosition={{ index: idx, total: weapons.length }}
+                                recentShot={recentShot}
+                                onUndoShot={(stringId) => undoRecentShot(w.id, stringId)}
+                                onDismissShot={() => dismissRecentShot(w.id)}
+                              />
+                            )}
                           </div>
-                        )}
-                      </div>
-                    )
-                  })}
+                        )
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Deck 3: Compact status dock for 1-tap switching & at-a-glance gun status */}
+                  {weapons.length > 1 && (
+                    <div
+                      role="tablist"
+                      aria-label="Select active weapon"
+                      className={`grid gap-2 ${weapons.length === 2 ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-3'}`}
+                    >
+                      {weapons.map((w, idx) => {
+                        const isActive = idx === activeIdx
+                        const accentColor = WEAPON_DECK_ACCENTS[idx % WEAPON_DECK_ACCENTS.length]
+                        const loadedForW = gunLoaded.filter(g => g.weaponId === w.id).reduce((s, g) => s + g.rounds, 0)
+                        const hasBagForCaliber = bag.some(b => {
+                          const t = typeForId(b.ammoTypeId)
+                          return !!t && t.caliber === w.caliber && b.inBag > 0
+                        })
+                        const isOut = loadedForW === 0 && !hasBagForCaliber
+                        const wFired = strings.filter(s => s.weaponId === w.id).reduce((s, x) => s + x.rounds, 0)
+                        const statusText = isOut
+                          ? 'Out of ammo'
+                          : loadedForW > 0
+                            ? `${loadedForW} loaded`
+                            : wFired > 0
+                              ? `Empty · ${wFired} fired`
+                              : 'Empty'
+                        return (
+                          <button
+                            key={w.id}
+                            type="button"
+                            role="tab"
+                            aria-selected={isActive}
+                            onClick={() => setActiveWeaponId(w.id)}
+                            style={isActive ? { borderColor: accentColor, boxShadow: `0 0 0 1px ${accentColor}` } : undefined}
+                            className={`rounded-xl border px-3 py-2 text-left transition-all duration-150 cursor-pointer flex flex-col gap-0.5 min-w-0 ${
+                              isActive
+                                ? 'bg-white dark:bg-neutral-900'
+                                : 'border-neutral-200 dark:border-neutral-700 bg-neutral-100/80 dark:bg-neutral-800/70 hover:bg-white dark:hover:bg-neutral-800 opacity-80 hover:opacity-100'
+                            }`}
+                          >
+                            <span className="text-xs font-bold text-neutral-900 dark:text-neutral-100 truncate w-full">
+                              {w.name}
+                            </span>
+                            <span className={`text-[11px] tabular-nums flex items-center gap-1.5 truncate ${
+                              isOut
+                                ? 'text-red-600 dark:text-red-400 font-medium'
+                                : loadedForW > 0
+                                  ? 'text-amber-700 dark:text-amber-300 font-medium'
+                                  : 'text-neutral-500 dark:text-neutral-400'
+                            }`}>
+                              <span className="w-1.5 h-1.5 rounded-full shrink-0" style={{ backgroundColor: accentColor }} aria-hidden="true" />
+                              <span className="truncate">{statusText}</span>
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </div>
+                  )}
                 </div>
               )
             })()
