@@ -2749,7 +2749,17 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
   const [showPartial, setShowPartial] = useState(false)
   const [showBreakdown, setShowBreakdown] = useState(false)
   const [undoing, setUndoing] = useState(false)
+  const busyRef = useRef(false)
+  const [pendingAction, setPendingAction] = useState<'load' | 'repeat' | 'shoot' | 'partial-shoot' | 'return' | null>(null)
+  const isBusy = pendingAction !== null
   useNow(30000)
+
+  const spinnerIcon = (
+    <svg aria-hidden="true" className="w-4 h-4 animate-spin shrink-0" viewBox="0 0 24 24" fill="none">
+      <circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="3" className="opacity-25" />
+      <path d="M22 12a10 10 0 0 1-10 10" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+    </svg>
+  )
 
   const holdingShotConfirm = !!recentShot && !recentShot.undone
 
@@ -2798,6 +2808,7 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
   }
   const step = (d: number) => setRoundsClamped(rounds + d)
   const act = async (action: 'load' | 'shoot' | 'return', useAll = false) => {
+    if (busyRef.current) return
     setError('')
     const id = stage === 'load' ? loadTypeId : activeTypeId
     const amount = useAll ? (action === 'load' ? inBag : loadedForAmmo) : rounds
@@ -2811,14 +2822,35 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
       if (amount <= 0) { setError('Enter a positive round count'); return }
       if (amount > loadedForAmmo) { setError(`Only ${loadedForAmmo} loaded`); return }
     }
-    const err = await onAction(action, weapon.id, id, amount, note)
-    if (err) { setError(err); return }
-    if (action === 'load') onSetLastLoad({ ammoTypeId: id, quantity: amount })
-    setRounds(0)
-    setNote('')
-    setShowPartial(false)
-    if (action === 'load') {
+    busyRef.current = true
+    setPendingAction(action === 'shoot' && !useAll ? 'partial-shoot' : action)
+    try {
+      const err = await onAction(action, weapon.id, id, amount, note)
+      if (err) { setError(err); return }
+      if (action === 'load') onSetLastLoad({ ammoTypeId: id, quantity: amount })
+      setRounds(0)
+      setNote('')
+      setShowPartial(false)
+      if (action === 'load') {
+        setStage('shoot')
+      }
+    } finally {
+      busyRef.current = false
+      setPendingAction(null)
+    }
+  }
+  const repeatLastLoad = async () => {
+    if (!lastLoad || !canRedo || busyRef.current) return
+    setError('')
+    busyRef.current = true
+    setPendingAction('repeat')
+    try {
+      const err = await onAction('load', weapon.id, lastLoad.ammoTypeId, lastLoad.quantity, '')
+      if (err) { setError(err); return }
       setStage('shoot')
+    } finally {
+      busyRef.current = false
+      setPendingAction(null)
     }
   }
   const handleUndo = async () => {
@@ -2831,22 +2863,31 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
     }
   }
   const endRound = () => {
+    if (busyRef.current) return
     const remaining = loaded.filter(g => g.rounds > 0)
     if (remaining.length === 0) { setStage('load'); return }
     setShowEndDialog(true)
   }
   const confirmEndRound = async () => {
-    setShowEndDialog(false)
+    if (busyRef.current) return
+    busyRef.current = true
+    setPendingAction('return')
     setError('')
-    for (const g of loaded) {
-      if (g.rounds <= 0) continue
-      const err = await onAction('return', weapon.id, g.ammoTypeId, g.rounds, note)
-      if (err) { setError(err); return }
+    try {
+      for (const g of loaded) {
+        if (g.rounds <= 0) continue
+        const err = await onAction('return', weapon.id, g.ammoTypeId, g.rounds, note)
+        if (err) { setError(err); return }
+      }
+      setShowEndDialog(false)
+      setNote('')
+      setRounds(0)
+      setShowPartial(false)
+      setStage('load')
+    } finally {
+      busyRef.current = false
+      setPendingAction(null)
     }
-    setNote('')
-    setRounds(0)
-    setShowPartial(false)
-    setStage('load')
   }
   const remainingEntries = loaded.filter(g => g.rounds > 0)
   const remainingTotal = remainingEntries.reduce((s, g) => s + g.rounds, 0)
@@ -3005,18 +3046,28 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
           </div>
           {error && <p className="text-red-500 text-xs mt-2">{error}</p>}
           <button type="button" onClick={() => act('load')}
-            disabled={rounds === 0 || inBag === 0}
-            className="w-full mt-4 py-4 bg-black text-white rounded-xl text-base font-semibold hover:opacity-80 cursor-pointer disabled:opacity-40">Load {rounds > 0 ? `${rounds}` : ''}</button>
+            disabled={isBusy || rounds === 0 || inBag === 0}
+            aria-busy={pendingAction === 'load'}
+            className="w-full mt-4 py-4 bg-black text-white rounded-xl text-base font-semibold hover:opacity-80 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+            {pendingAction === 'load' ? (
+              <>{spinnerIcon}<span>Loading {rounds} RDS…</span></>
+            ) : (
+              <>Load {rounds > 0 ? `${rounds}` : ''}</>
+            )}
+          </button>
           {lastLoad && (
-            <button type="button" onClick={async () => {
-              const err = await onAction('load', weapon.id, lastLoad.ammoTypeId, lastLoad.quantity, '')
-              if (err) { setError(err); return }
-              setStage('shoot')
-            }} disabled={!canRedo}
+            <button type="button" onClick={repeatLastLoad} disabled={isBusy || !canRedo}
+              aria-busy={pendingAction === 'repeat'}
               aria-label={`Repeat last load: ${lastLoad.quantity} rounds${redoAmmo ? ` of ${redoAmmo.name}` : ''}`}
-              className="w-full mt-2 min-h-[48px] py-3 bg-amber-100 dark:bg-amber-950 border-2 border-amber-400 dark:border-amber-600 rounded-xl text-base font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-200 dark:hover:bg-amber-900 cursor-pointer disabled:opacity-40 flex items-center justify-center gap-2">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M17 2l4 4-4 4" /><path d="M3 11v-1a4 4 0 014-4h14" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 01-4 4H3" /></svg>
-              <span>Repeat: {lastLoad.quantity} RDS{redoAmmo ? ` · ${redoAmmo.name}` : ''}</span>
+              className="w-full mt-2 min-h-[48px] py-3 bg-amber-100 dark:bg-amber-950 border-2 border-amber-400 dark:border-amber-600 rounded-xl text-base font-semibold text-amber-900 dark:text-amber-100 hover:bg-amber-200 dark:hover:bg-amber-900 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+              {pendingAction === 'repeat' ? (
+                <>{spinnerIcon}<span>Loading {lastLoad.quantity} RDS…</span></>
+              ) : (
+                <>
+                  <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><path d="M17 2l4 4-4 4" /><path d="M3 11v-1a4 4 0 014-4h14" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 01-4 4H3" /></svg>
+                  <span>Repeat: {lastLoad.quantity} RDS{redoAmmo ? ` · ${redoAmmo.name}` : ''}</span>
+                </>
+              )}
             </button>
           )}
 
@@ -3056,14 +3107,19 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
             ) : (
               <>
                 <button type="button" onClick={() => act('shoot', true)}
-                  disabled={loadedForAmmo === 0}
-                  className="flex-1 py-5 bg-red-600 text-white text-lg font-bold hover:bg-red-700 active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-40 flex items-center justify-center min-h-[68px]">
-                  {recentShot?.undone
-                    ? `Undone — Shoot All — ${loadedForAmmo.toLocaleString()} RDS`
-                    : `Shoot All — ${loadedForAmmo.toLocaleString()} RDS`}
+                  disabled={isBusy || loadedForAmmo === 0}
+                  aria-busy={pendingAction === 'shoot'}
+                  className="flex-1 py-5 bg-red-600 text-white text-lg font-bold hover:bg-red-700 active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 min-h-[68px]">
+                  {pendingAction === 'shoot' ? (
+                    <>{spinnerIcon}<span>Recording {loadedForAmmo.toLocaleString()} RDS…</span></>
+                  ) : recentShot?.undone ? (
+                    `Undone — Shoot All — ${loadedForAmmo.toLocaleString()} RDS`
+                  ) : (
+                    `Shoot All — ${loadedForAmmo.toLocaleString()} RDS`
+                  )}
                 </button>
-                <button type="button" onClick={() => setShowPartial(v => !v)} aria-label="Partial shoot options"
-                  className="w-12 bg-red-700 hover:bg-red-800 text-white flex items-center justify-center border-l border-red-800 cursor-pointer shrink-0">
+                <button type="button" onClick={() => setShowPartial(v => !v)} disabled={isBusy} aria-label="Partial shoot options"
+                  className="w-12 bg-red-700 hover:bg-red-800 text-white flex items-center justify-center border-l border-red-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shrink-0">
                   <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" className={`transition-transform ${showPartial ? 'rotate-180' : ''}`}><path d="M6 9l6 6 6-6" /></svg>
                 </button>
               </>
@@ -3092,16 +3148,23 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
                 onChange={e => setNote(e.target.value)} className="px-3 py-2 border rounded-lg text-sm w-full mt-3 bg-white dark:bg-neutral-900" />
               <div className="flex gap-2 mt-3">
                 <button type="button" onClick={() => act('shoot')}
-                  disabled={rounds === 0 || loadedForAmmo === 0}
-                  className="flex-1 py-3 bg-red-600 text-white rounded-xl text-base font-bold hover:bg-red-700 cursor-pointer disabled:opacity-40">Shoot {rounds > 0 ? `${rounds} RDS` : ''}</button>
-                <button type="button" onClick={endRound}
-                  className="px-4 py-3 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-900 rounded-xl text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer">End Round</button>
+                  disabled={isBusy || rounds === 0 || loadedForAmmo === 0}
+                  aria-busy={pendingAction === 'partial-shoot'}
+                  className="flex-1 py-3 bg-red-600 text-white rounded-xl text-base font-bold hover:bg-red-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+                  {pendingAction === 'partial-shoot' ? (
+                    <>{spinnerIcon}<span>Recording {rounds} RDS…</span></>
+                  ) : (
+                    <>Shoot {rounds > 0 ? `${rounds} RDS` : ''}</>
+                  )}
+                </button>
+                <button type="button" onClick={endRound} disabled={isBusy}
+                  className="px-4 py-3 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-900 rounded-xl text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">End Round</button>
               </div>
             </div>
           )}
           {!showPartial && (
-            <button type="button" onClick={endRound}
-              className="w-full mt-3 py-3 border border-neutral-300 dark:border-neutral-600 rounded-xl text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer">End Round — return {remainingTotal} to bag</button>
+            <button type="button" onClick={endRound} disabled={isBusy}
+              className="w-full mt-3 py-3 border border-neutral-300 dark:border-neutral-600 rounded-xl text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">End Round — return {remainingTotal} to bag</button>
           )}
         </>
       )}
@@ -3121,8 +3184,10 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
           )}
           {firedTotal > 0 && <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-3">You've fired {firedTotal} round(s) so far this session.</p>}
           <div className="flex gap-2 mt-4">
-            <button type="button" onClick={() => setShowEndDialog(false)} className="flex-1 px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer">Cancel</button>
-            <button type="button" onClick={confirmEndRound} className="flex-1 px-3 py-2 bg-black text-white rounded-lg text-sm hover:opacity-80 cursor-pointer">Return to bag</button>
+            <button type="button" onClick={() => setShowEndDialog(false)} disabled={isBusy} className="flex-1 px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">Cancel</button>
+            <button type="button" onClick={confirmEndRound} disabled={isBusy} aria-busy={pendingAction === 'return'} className="flex-1 px-3 py-2 bg-black text-white rounded-lg text-sm hover:opacity-80 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+              {pendingAction === 'return' ? <>{spinnerIcon}<span>Returning…</span></> : 'Return to bag'}
+            </button>
           </div>
         </div>
       </div>
@@ -3547,13 +3612,18 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
     rounds: number,
     note: string,
   ): Promise<string | null> => {
-    const res = await apiFetch(`/ammo/range-days/${session.id}/${action}`, {
-      method: 'POST',
-      body: JSON.stringify({
-        weaponId, ammoTypeId, rounds,
-        ...(action === 'shoot' && note ? { note } : {}),
-      }),
-    })
+    let res: Response
+    try {
+      res = await apiFetch(`/ammo/range-days/${session.id}/${action}`, {
+        method: 'POST',
+        body: JSON.stringify({
+          weaponId, ammoTypeId, rounds,
+          ...(action === 'shoot' && note ? { note } : {}),
+        }),
+      })
+    } catch {
+      return 'Network error — check your connection and try again'
+    }
     if (!res.ok) {
       const d = await res.json().catch(() => ({ error: 'Error' }))
       return d.error || 'Error'
