@@ -55,7 +55,7 @@ function ConfirmProvider({ children }: { children: React.ReactNode }) {
       {children}
       {pending && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4"
           onClick={() => finish(false)}
         >
           <div
@@ -8694,11 +8694,17 @@ function StagedHomeCard({ pack, ammoTypes, hasActive, onStart, onReview }: {
             onClick={() => setChecklistOpen(true)}
             disabled={detail == null}
             className={`text-xs font-semibold tabular-nums transition-colors cursor-pointer disabled:opacity-40 ${
-              allPacked ? 'text-green-400 hover:text-green-300' : 'text-zinc-300 hover:text-zinc-100'
+              allPacked
+                ? 'text-green-400 hover:text-green-300'
+                : progress != null && progress.total > 0
+                  ? 'text-blue-300 hover:text-blue-200'
+                  : 'text-zinc-300 hover:text-zinc-100'
             }`}
           >
             {progress != null && progress.total > 0
-              ? `Checklist (${progress.packed}/${progress.total}${allPacked ? ' ✓' : ''})`
+              ? allPacked
+                ? `Checklist (${progress.packed}/${progress.total} ✓)`
+                : `Review checklist (${progress.packed}/${progress.total})`
               : 'Checklist'}
           </button>
         </div>
@@ -8905,22 +8911,23 @@ function InventoryDashboard({ inventory, ammoTypes, weapons, totals, maintenance
 
       <div className="grid grid-cols-2 gap-2 mb-3">
         <button type="button" onClick={onViewAmmo}
-          className="text-left rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 hover:border-neutral-400 hover:shadow-sm transition-all cursor-pointer">
+          className="flex flex-col items-center justify-center text-center rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 hover:border-neutral-400 hover:shadow-sm transition-all cursor-pointer">
           <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Rounds</p>
-          <p className="text-2xl font-bold tabular-nums mt-0.5">{totalRounds >= 1000 ? `${(totalRounds / 1000).toFixed(1).replace(/\.0$/, '')}k` : `${totalRounds}`}</p>
+          <p className="text-2xl font-bold tabular-nums leading-none mt-1">{totalRounds >= 1000 ? `${(totalRounds / 1000).toFixed(1).replace(/\.0$/, '')}k` : `${totalRounds}`}</p>
         </button>
         <button type="button" onClick={onViewWeapons}
-          className="text-left rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 hover:border-neutral-400 hover:shadow-sm transition-all cursor-pointer">
+          className="flex flex-col items-center justify-center text-center rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 hover:border-neutral-400 hover:shadow-sm transition-all cursor-pointer">
           <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Guns</p>
-          <div className="flex items-center gap-2 mt-0.5">
-            <p className="text-2xl font-bold tabular-nums">{weapons.length}</p>
+          <div className="flex items-center justify-center gap-2 mt-1">
+            <p className="text-2xl font-bold tabular-nums leading-none">{weapons.length}</p>
             {maintenanceDue > 0 && (
-              <>
-                <span className="w-px h-6 bg-neutral-200 dark:bg-neutral-700 shrink-0" aria-hidden="true" />
-                <span className="inline-flex items-center gap-1 text-xs font-semibold text-red-700 dark:text-red-300 border border-red-200 dark:border-red-900 rounded-lg px-2 py-1">
-                  <TabIcon name="alert" size={14} /> {maintenanceDue} maintenance due
-                </span>
-              </>
+              <span
+                title={`${maintenanceDue} maintenance due`}
+                aria-label={`${maintenanceDue} maintenance due`}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold leading-none whitespace-nowrap text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/80 rounded-full px-2 py-1"
+              >
+                <TabIcon name="alert" size={12} /> {maintenanceDue} due
+              </span>
             )}
           </div>
         </button>
@@ -9810,76 +9817,137 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
   return (
     <div>
       {staged.length > 0 && (
-        <div className="mb-6 rounded-xl border-2 border-dashed border-blue-300 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20 p-4">
-          <p className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">Stage at home</p>
-          <div className="space-y-3">
-            {staged.map((s: any) => {
-              const d = stageDetail[s.id]
-              const guns = (d?.weapons ?? []).map((w: any) => w.name ?? `Gun #${w.id}`)
-              const ammo = (d?.bag ?? []).map((b: any) => ({ name: typeById.get(b.ammoTypeId)?.name ?? `Type #${b.ammoTypeId}`, qty: b.inBag ?? b.taken ?? b.quantity ?? 0 }))
-              const progress = d ? computePackingProgress({ weapons: d.weapons ?? [], bag: d.bag ?? [], rangeGear: d.rangeGear ?? s.rangeGear ?? null }) : null
-              const allPacked = progress != null && progress.total > 0 && progress.packed === progress.total
-              return (
-              <div key={s.id} className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-sm">
-                <div className="flex items-start justify-between gap-3">
-                  <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 truncate">{s.note || 'Untitled pack'}</p>
-                  <div className="flex items-center gap-1.5 shrink-0">
-                    {progress != null && progress.total > 0 && (
-                      <span className={`text-xs px-2 py-0.5 rounded-full font-medium tabular-nums ${
-                        allPacked
-                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
-                          : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'
-                      }`}>
+        <div className="mb-6 space-y-3">
+          {staged.map((s: any) => {
+            const d = stageDetail[s.id]
+            const guns: { id?: number; name: string; caliber?: string }[] = (d?.weapons ?? []).map((w: any) => ({
+              id: w.id,
+              name: w.name ?? `Gun #${w.id}`,
+              caliber: w.caliber ?? '',
+            }))
+            const visibleGuns = guns.slice(0, 3)
+            const extraGunCount = Math.max(0, guns.length - visibleGuns.length)
+            const total = ((d?.bag ?? []) as any[]).reduce((sum, b) => sum + (b.inBag ?? b.taken ?? b.quantity ?? 0), 0)
+            const progress = d ? computePackingProgress({ weapons: d.weapons ?? [], bag: d.bag ?? [], rangeGear: d.rangeGear ?? s.rangeGear ?? null }) : null
+            const allPacked = progress != null && progress.total > 0 && progress.packed === progress.total
+            const pct = progress != null && progress.total > 0 ? Math.round((progress.packed / progress.total) * 100) : 0
+            return (
+              <div key={s.id} className="rounded-2xl bg-zinc-900 text-zinc-50 border border-zinc-800 overflow-hidden shadow-sm dark:shadow-none">
+                {progress != null && progress.total > 0 && (
+                  <div className="h-[3px] bg-zinc-800 w-full">
+                    <div
+                      className={`h-full transition-[width,background-color] duration-300 ease-out ${allPacked ? 'bg-green-600' : 'bg-blue-500'}`}
+                      style={{ width: `${pct}%` }}
+                    />
+                  </div>
+                )}
+                <div className="p-3.5 pb-3">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className={`inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider transition-colors duration-200 ${allPacked ? 'text-green-400' : 'text-blue-300'}`}>
+                      <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
+                      {allPacked ? 'Ready to shoot' : 'Staged pack'}
+                    </span>
+                    {progress != null && progress.total > 0 ? (
+                      <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full tabular-nums shrink-0 transition-colors duration-200 ${allPacked ? 'bg-green-950 text-green-300' : 'bg-zinc-800 text-zinc-300'}`}>
                         {progress.packed}/{progress.total} packed{allPacked ? ' ✓' : ''}
                       </span>
+                    ) : (
+                      <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 shrink-0">Staged</span>
                     )}
-                    <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300">Staged</span>
                   </div>
+
+                  <p className="text-base font-bold tracking-tight text-zinc-50 truncate mt-1 mb-2.5">
+                    {s.note || 'Untitled pack'}
+                  </p>
+
+                  <div className="rounded-xl bg-zinc-800/70 border border-zinc-700/60 px-3 py-2.5 flex items-center justify-between gap-3">
+                    {d == null ? (
+                      <p className="text-xs text-zinc-400">Loading pack…</p>
+                    ) : (
+                      <>
+                        <div className="flex flex-wrap gap-1.5 flex-1 min-w-0">
+                          {visibleGuns.length > 0 ? (
+                            <>
+                              {visibleGuns.map((g, i) => (
+                                <span key={g.id ?? i} className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100 bg-zinc-800 border border-zinc-700/80 px-2 py-0.5 rounded-md max-w-full">
+                                  <span className="truncate">{g.name}</span>
+                                  {g.caliber && <span className="text-[11px] font-normal text-zinc-400 shrink-0">{g.caliber}</span>}
+                                </span>
+                              ))}
+                              {extraGunCount > 0 && (
+                                <span className="inline-flex items-center text-xs font-medium text-zinc-400 bg-zinc-800/80 border border-zinc-700/60 px-2 py-0.5 rounded-md">
+                                  +{extraGunCount} more
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-xs text-zinc-400">No weapons selected</span>
+                          )}
+                        </div>
+                        <span className="w-px self-stretch bg-zinc-700/80 shrink-0" aria-hidden="true" />
+                        <div className="text-right shrink-0 pl-0.5">
+                          <p className="text-[9px] uppercase tracking-wider text-zinc-400">Rounds</p>
+                          <p className="text-base font-bold tabular-nums text-zinc-50 leading-tight">{total.toLocaleString()}</p>
+                        </div>
+                      </>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => onRecap(s.id)}
+                    disabled={hasActive}
+                    title={hasActive ? 'End the current range day first' : undefined}
+                    className={`group mt-3 w-full px-3.5 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between border transition-all duration-200 active:scale-[0.985] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+                      allPacked
+                        ? 'bg-green-600 border-green-600 text-white hover:bg-green-500'
+                        : 'bg-zinc-800 border-zinc-700 text-zinc-100 hover:bg-zinc-700/80'
+                    }`}
+                  >
+                    <span>Start range day</span>
+                    <span className="transition-transform duration-200 group-hover:translate-x-0.5">→</span>
+                  </button>
                 </div>
-                {d == null ? (
-                  <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-2">Loading pack…</p>
-                ) : (
-                  <>
-                    {guns.length > 0 && (
-                      <div className="flex flex-wrap gap-1.5 mt-2">
-                        {guns.map((g: string, i: number) => (
-                          <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300">{g}</span>
-                        ))}
-                      </div>
-                    )}
-                    {ammo.length > 0 && (
-                      <div className="mt-2 space-y-1">
-                        {ammo.map((a: any, i: number) => (
-                          <div key={i} className="flex justify-between text-xs">
-                            <span className="text-neutral-600 dark:text-neutral-400 truncate">{a.name}</span>
-                            <span className="tabular-nums text-neutral-700 dark:text-neutral-300 ml-2 shrink-0">{a.qty.toLocaleString()} rds</span>
-                          </div>
-                        ))}
-                      </div>
-                    )}
-                    {guns.length === 0 && ammo.length === 0 && (
-                      <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-2">Empty pack — edit to add guns and ammo.</p>
-                    )}
-                  </>
-                )}
-                <div className="flex flex-wrap gap-2 mt-3">
-                  <button onClick={() => onRecap(s.id)} disabled={hasActive} title={hasActive ? 'End the current range day first' : undefined}
-                    className="text-xs px-3 py-1.5 bg-black text-white rounded-lg cursor-pointer hover:opacity-80 disabled:opacity-40 disabled:cursor-not-allowed">Start range day</button>
+
+                <div className="border-t border-dashed border-zinc-800 bg-zinc-950/70 px-3.5 py-2.5 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <button
+                      type="button"
+                      onClick={() => editStaged(s.id)}
+                      className="text-xs font-semibold text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
+                    >
+                      Edit
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => deleteStaged(s.id)}
+                      className="text-xs font-semibold text-red-400/90 hover:text-red-300 transition-colors cursor-pointer"
+                    >
+                      Delete
+                    </button>
+                  </div>
                   <button
                     type="button"
                     onClick={() => setChecklistSessionId(s.id)}
                     disabled={d == null}
-                    className="text-xs px-3 py-1.5 border border-blue-300 dark:border-blue-700 text-blue-700 dark:text-blue-300 bg-blue-50/60 dark:bg-blue-950/30 rounded-lg cursor-pointer hover:bg-blue-100/70 dark:hover:bg-blue-950/60 font-medium disabled:opacity-40"
+                    className={`text-xs font-semibold tabular-nums transition-colors cursor-pointer disabled:opacity-40 ${
+                      allPacked
+                        ? 'text-green-400 hover:text-green-300'
+                        : progress != null && progress.total > 0
+                          ? 'text-blue-300 hover:text-blue-200'
+                          : 'text-zinc-300 hover:text-zinc-100'
+                    }`}
                   >
-                    Packing Checklist →
+                    {progress != null && progress.total > 0
+                      ? allPacked
+                        ? `Checklist (${progress.packed}/${progress.total} ✓)`
+                        : `Review checklist (${progress.packed}/${progress.total})`
+                      : 'Checklist'}
                   </button>
-                  <button onClick={() => editStaged(s.id)} className="text-xs px-3 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-lg cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">Edit</button>
-                  <button onClick={() => deleteStaged(s.id)} className="text-xs px-3 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-lg cursor-pointer text-red-600 hover:bg-red-50 dark:hover:bg-red-950/30">Delete</button>
                 </div>
               </div>
-              )
-            })}
-          </div>
+            )
+          })}
         </div>
       )}
       {checklistSessionId != null && stageDetail[checklistSessionId] && (
