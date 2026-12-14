@@ -31,5 +31,8 @@ dist-ssr
 .env.local
 .env.*.local
 
+# Local photo uploads
+data/
+
 # TypeScript build info
 *.tsbuildinfo

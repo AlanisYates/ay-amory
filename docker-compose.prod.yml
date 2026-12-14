@@ -26,6 +26,9 @@ services:
       POSTGRES_DB: ${POSTGRES_DB}
       JWT_SECRET: ${JWT_SECRET:?JWT_SECRET required}
       NODE_ENV: production
+      UPLOAD_DIR: /data/photos
+    volumes:
+      - photodata:/data/photos
     depends_on:
       postgres:
         condition: service_healthy
@@ -45,3 +48,4 @@ services:
 
 volumes:
   pgdata:
+  photodata:

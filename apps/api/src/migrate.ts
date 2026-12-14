@@ -130,6 +130,29 @@ export async function ensureSchema(): Promise<void> {
   )
   await db.execute(sql.raw(`ALTER TABLE weapon_accessories ADD COLUMN IF NOT EXISTS mounted BOOLEAN DEFAULT true NOT NULL`))
 
+  // Unified photos table (weapons, accessories, range days).
+  await db.execute(
+    sql.raw(`CREATE TABLE IF NOT EXISTS "photos" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "user_id" integer NOT NULL,
+      "entity_type" text NOT NULL,
+      "entity_id" integer NOT NULL,
+      "storage_key" text NOT NULL,
+      "thumb_key" text NOT NULL,
+      "is_primary" boolean DEFAULT false NOT NULL,
+      "sort_order" integer DEFAULT 0 NOT NULL,
+      "caption" text,
+      "mime_type" text DEFAULT 'image/webp' NOT NULL,
+      "size_bytes" integer NOT NULL,
+      "width" integer,
+      "height" integer,
+      "created_at" timestamp DEFAULT now() NOT NULL
+    )`),
+  )
+  await db.execute(
+    sql.raw(`CREATE INDEX IF NOT EXISTS "photos_user_entity_idx" ON "photos" USING btree ("user_id","entity_type","entity_id")`),
+  )
+
   // Foreign keys (kept out of the baseline migration file because the
   // migrator splits statements on semicolons; these run as single statements).
   for (const ddl of FK_CONSTRAINTS) {
@@ -230,4 +253,5 @@ const FK_CONSTRAINTS = [
   `ALTER TABLE "weapon_accessories" ADD CONSTRAINT "weapon_accessories_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action`,
   `ALTER TABLE "weapon_accessories" ADD CONSTRAINT "weapon_accessories_weapon_id_weapons_id_fk" FOREIGN KEY ("weapon_id") REFERENCES "public"."weapons"("id") ON DELETE set null ON UPDATE no action`,
   `ALTER TABLE "weapons" ADD CONSTRAINT "weapons_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action`,
+  `ALTER TABLE "photos" ADD CONSTRAINT "photos_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action`,
 ]

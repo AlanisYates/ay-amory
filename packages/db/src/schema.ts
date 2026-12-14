@@ -1,4 +1,4 @@
-import { pgTable, text, serial, timestamp, integer, boolean, json } from 'drizzle-orm/pg-core'
+import { pgTable, text, serial, timestamp, integer, boolean, json, index } from 'drizzle-orm/pg-core'
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
@@ -185,3 +185,24 @@ export const weaponAccessories = pgTable('weapon_accessories', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 })
+
+export type PhotoEntityType = 'weapon' | 'accessory' | 'range_day'
+
+export const photos = pgTable('photos', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  entityType: text('entity_type').notNull(), // 'weapon' | 'accessory' | 'range_day'
+  entityId: integer('entity_id').notNull(),
+  storageKey: text('storage_key').notNull(),
+  thumbKey: text('thumb_key').notNull(),
+  isPrimary: boolean('is_primary').default(false).notNull(),
+  sortOrder: integer('sort_order').default(0).notNull(),
+  caption: text('caption'),
+  mimeType: text('mime_type').default('image/webp').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  width: integer('width'),
+  height: integer('height'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+}, (table) => [
+  index('photos_user_entity_idx').on(table.userId, table.entityType, table.entityId),
+])

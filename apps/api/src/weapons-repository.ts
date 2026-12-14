@@ -11,6 +11,7 @@ import {
   ammoTypes,
 } from '@ay-armory/db'
 import { eq, and, asc, desc, sql } from 'drizzle-orm'
+import { photosRepository } from './photos-repository'
 
 export type Weapon = typeof weapons.$inferSelect
 
@@ -390,6 +391,7 @@ export const weaponsRepository = {
   },
 
   async deleteWeapon(id: number, userId: number): Promise<void> {
+    await photosRepository.deletePhotosForEntity(userId, 'weapon', id)
     await db.delete(weapons).where(and(eq(weapons.id, id), eq(weapons.userId, userId)))
   },
 
@@ -820,6 +822,7 @@ export const weaponsRepository = {
   },
 
   async deleteAccessory(accessoryId: number, userId: number): Promise<void> {
+    await photosRepository.deletePhotosForEntity(userId, 'accessory', accessoryId)
     await db
       .delete(weaponAccessories)
       .where(and(eq(weaponAccessories.id, accessoryId), eq(weaponAccessories.userId, userId)))

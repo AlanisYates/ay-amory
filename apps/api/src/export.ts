@@ -1,6 +1,7 @@
 import { Hono, Context } from 'hono'
 import { jwt } from 'hono/jwt'
 import { HTTPException } from 'hono/http-exception'
+import { zipSync, unzipSync, strToU8, strFromU8, type Zippable } from 'fflate'
 import {
   db,
   weapons,
@@ -18,6 +19,24 @@ import {
   type RangeDayGearPlan,
 } from '@ay-armory/db'
 import { eq, inArray } from 'drizzle-orm'
+import { photosRepository, isPhotoEntityType } from './photos-repository'
+import { generatePhotoKeys, getPhotoStorage } from './photo-storage'
+
+const MAX_ZIP_BYTES = 250 * 1024 * 1024 // 250 MB
+const MAX_ZIP_ENTRIES = 5000
+
+function isSafeArchivePath(entryPath: string): boolean {
+  if (!entryPath || entryPath.startsWith('/') || entryPath.includes('\\') || entryPath.includes('..')) {
+    return false
+  }
+  return true
+}
+
+function extFromMime(mimeType: string | undefined): string {
+  if (mimeType === 'image/jpeg') return 'jpg'
+  if (mimeType === 'image/png') return 'png'
+  return 'webp'
+}
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret'
 const app = new Hono()
@@ -31,8 +50,7 @@ function getUserId(c: Context): number {
   return (c as any).get('jwtPayload').sub as number
 }
 
-app.get('/export', async (c) => {
-  const userId = getUserId(c)
+async function buildExportPayload(userId: number) {
   const [
     weaponsRows,
     cleaningsRows,
@@ -60,7 +78,7 @@ app.get('/export', async (c) => {
     sessionsRows.length ? db.select().from(rangeDayWeapons).where(inArray(rangeDayWeapons.sessionId, sessionsRows.map(s => s.id))) : Promise.resolve([] as any[]),
     sessionsRows.length ? db.select().from(rangeDayStrings).where(inArray(rangeDayStrings.sessionId, sessionsRows.map(s => s.id))) : Promise.resolve([] as any[]),
   ])
-  return c.json({
+  return {
     version: '1',
     exportedAt: new Date().toISOString(),
     weapons: weaponsRows,
@@ -75,15 +93,72 @@ app.get('/export', async (c) => {
     rangeDaySessions: sessionsRows,
     rangeDayWeapons: rdWeaponsRows,
     rangeDayStrings: rdStringsRows,
+  }
+}
+
+app.get('/export', async (c) => {
+  const userId = getUserId(c)
+  return c.json(await buildExportPayload(userId))
+})
+
+app.get('/export/full', async (c) => {
+  const userId = getUserId(c)
+  const payload = await buildExportPayload(userId)
+  const userPhotos = await photosRepository.listPhotosForUser(userId)
+  const storage = getPhotoStorage()
+
+  const files: Zippable = {}
+  const exportedPhotos: any[] = []
+
+  for (const p of userPhotos) {
+    const ext = extFromMime(p.mimeType)
+    const archivePath = `photos/${p.id}.${ext}`
+    const thumbArchivePath = `photos/${p.id}_thumb.${ext}`
+
+    const [mainBytes, thumbBytes] = await Promise.all([
+      storage.get(p.storageKey),
+      storage.get(p.thumbKey),
+    ])
+    if (!mainBytes) continue
+
+    files[archivePath] = [mainBytes, { level: 0 }]
+    files[thumbArchivePath] = [thumbBytes ?? mainBytes, { level: 0 }]
+
+    exportedPhotos.push({
+      id: p.id,
+      entityType: p.entityType,
+      entityId: p.entityId,
+      archivePath,
+      thumbArchivePath,
+      isPrimary: p.isPrimary,
+      sortOrder: p.sortOrder,
+      caption: p.caption,
+      mimeType: p.mimeType,
+      sizeBytes: p.sizeBytes,
+      width: p.width,
+      height: p.height,
+      createdAt: p.createdAt,
+    })
+  }
+
+  const manifest = {
+    ...payload,
+    photos: exportedPhotos,
+  }
+  files['backup.json'] = [strToU8(JSON.stringify(manifest, null, 2)), { level: 6 }]
+
+  const archive = zipSync(files)
+  const dateStamp = new Date().toISOString().slice(0, 10)
+  return new Response(archive, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="ay-armory-full-backup-${dateStamp}.zip"`,
+    },
   })
 })
 
-app.post('/import', async (c) => {
-  const userId = getUserId(c)
-  const body = await c.req.json()
-  const mode = body.mode === 'replace' ? 'replace' : 'merge'
-  const data = body.data ?? body
-  if (!data || data.version !== '1') return c.json({ error: 'Invalid backup: expected version 1' }, 400)
+async function importBackupPayload(userId: number, data: any, mode: 'merge' | 'replace') {
 
   const weaponsIn: any[] = Array.isArray(data.weapons) ? data.weapons : []
   const cleaningsIn: any[] = Array.isArray(data.weaponCleanings) ? data.weaponCleanings : []
@@ -100,6 +175,7 @@ app.post('/import', async (c) => {
   const rdStringsIn: any[] = Array.isArray(data.rangeDayStrings) ? data.rangeDayStrings : []
 
   if (mode === 'replace') {
+    await photosRepository.deleteAllPhotosForUser(userId)
     const userSessionIds = (await db.select({ id: rangeDaySessions.id }).from(rangeDaySessions).where(eq(rangeDaySessions.userId, userId))).map(r => r.id)
     if (userSessionIds.length) {
       await db.delete(rangeDayStrings).where(inArray(rangeDayStrings.sessionId, userSessionIds))
@@ -488,7 +564,7 @@ app.post('/import', async (c) => {
     })
   }
 
-  return c.json({
+  return {
     imported: {
       weapons: weaponIdMap.size,
       weaponCleanings: cleaningsIn.length,
@@ -499,6 +575,150 @@ app.post('/import', async (c) => {
       ammoTypes: ammoTypeIdMap.size,
       rangeDaySessions: sessionIdMap.size,
       transactions: txIdMap.size,
+    },
+    maps: {
+      weaponIdMap,
+      accessoryIdMap,
+      sessionIdMap,
+    },
+  }
+}
+
+app.post('/import', async (c) => {
+  const userId = getUserId(c)
+  const body = await c.req.json()
+  const mode = body.mode === 'replace' ? 'replace' : 'merge'
+  const data = body.data ?? body
+  if (!data || data.version !== '1') return c.json({ error: 'Invalid backup: expected version 1' }, 400)
+
+  const result = await importBackupPayload(userId, data, mode)
+  return c.json({
+    imported: result.imported,
+    mode,
+  })
+})
+
+app.post('/import/full', async (c) => {
+  const userId = getUserId(c)
+  const form = await c.req.formData()
+  const fileRaw = form.get('file')
+  const mode = form.get('mode') === 'replace' ? 'replace' : 'merge'
+
+  if (!(fileRaw instanceof File)) {
+    return c.json({ error: 'file (.zip) is required' }, 400)
+  }
+
+  const zipBytes = new Uint8Array(await fileRaw.arrayBuffer())
+  if (zipBytes.byteLength === 0) {
+    return c.json({ error: 'Zip archive cannot be empty' }, 400)
+  }
+  if (zipBytes.byteLength > MAX_ZIP_BYTES) {
+    return c.json({ error: 'Zip archive exceeds 250 MB limit' }, 413)
+  }
+
+  let entries: Record<string, Uint8Array>
+  try {
+    entries = unzipSync(zipBytes)
+  } catch {
+    return c.json({ error: 'Invalid or corrupted .zip archive' }, 400)
+  }
+
+  const entryNames = Object.keys(entries)
+  if (entryNames.length > MAX_ZIP_ENTRIES) {
+    return c.json({ error: 'Zip archive contains too many entries' }, 400)
+  }
+
+  let totalUncompressed = 0
+  for (const name of entryNames) {
+    if (!isSafeArchivePath(name)) {
+      return c.json({ error: `Invalid entry path in zip: ${name}` }, 400)
+    }
+    totalUncompressed += entries[name].byteLength
+    if (totalUncompressed > MAX_ZIP_BYTES) {
+      return c.json({ error: 'Uncompressed zip size exceeds 250 MB limit' }, 413)
+    }
+  }
+
+  const manifestBytes = entries['backup.json']
+  if (!manifestBytes) {
+    return c.json({ error: 'Invalid full backup: missing backup.json' }, 400)
+  }
+
+  let data: any
+  try {
+    data = JSON.parse(strFromU8(manifestBytes))
+  } catch {
+    return c.json({ error: 'Invalid backup.json inside archive' }, 400)
+  }
+
+  if (!data || data.version !== '1') {
+    return c.json({ error: 'Invalid backup: expected version 1' }, 400)
+  }
+
+  const result = await importBackupPayload(userId, data, mode)
+  const { weaponIdMap, accessoryIdMap, sessionIdMap } = result.maps
+
+  const photosIn: any[] = Array.isArray(data.photos) ? data.photos : []
+  const storage = getPhotoStorage()
+  let importedPhotoCount = 0
+
+  for (const p of photosIn) {
+    if (!isPhotoEntityType(p?.entityType)) continue
+    const oldEntityId = Number(p.entityId)
+    const newEntityId =
+      p.entityType === 'weapon'
+        ? weaponIdMap.get(oldEntityId)
+        : p.entityType === 'accessory'
+          ? accessoryIdMap.get(oldEntityId)
+          : sessionIdMap.get(oldEntityId)
+    if (!newEntityId) continue
+
+    const archivePath = typeof p.archivePath === 'string' ? p.archivePath : ''
+    const thumbArchivePath = typeof p.thumbArchivePath === 'string' ? p.thumbArchivePath : ''
+    if (!archivePath || !isSafeArchivePath(archivePath)) continue
+
+    const mainBytes = entries[archivePath]
+    if (!mainBytes || mainBytes.byteLength === 0) continue
+    const thumbBytes = (thumbArchivePath && isSafeArchivePath(thumbArchivePath) && entries[thumbArchivePath]) || mainBytes
+
+    const mimeType = typeof p.mimeType === 'string' && p.mimeType.startsWith('image/') ? p.mimeType : 'image/webp'
+    const ext = extFromMime(mimeType)
+    const { storageKey, thumbKey } = generatePhotoKeys(userId, ext)
+
+    await storage.put(storageKey, mainBytes, mimeType)
+    await storage.put(thumbKey, thumbBytes, mimeType)
+
+    // In merge mode, avoid clobbering an existing primary photo on a matched entity
+    let wantPrimary = Boolean(p.isPrimary)
+    if (mode === 'merge' && wantPrimary) {
+      const existingPhotos = await photosRepository.listPhotos(userId, p.entityType, newEntityId)
+      if (existingPhotos.some((ep) => ep.isPrimary)) {
+        wantPrimary = false
+      }
+    }
+
+    await photosRepository.createPhoto({
+      userId,
+      entityType: p.entityType,
+      entityId: newEntityId,
+      storageKey,
+      thumbKey,
+      isPrimary: wantPrimary,
+      sortOrder: Number.isFinite(Number(p.sortOrder)) ? Math.floor(Number(p.sortOrder)) : 0,
+      caption: typeof p.caption === 'string' && p.caption.trim() ? p.caption.trim() : null,
+      mimeType,
+      sizeBytes: mainBytes.byteLength,
+      width: Number.isInteger(Number(p.width)) && Number(p.width) > 0 ? Number(p.width) : null,
+      height: Number.isInteger(Number(p.height)) && Number(p.height) > 0 ? Number(p.height) : null,
+      createdAt: p.createdAt ? new Date(p.createdAt) : new Date(),
+    })
+    importedPhotoCount++
+  }
+
+  return c.json({
+    imported: {
+      ...result.imported,
+      photos: importedPhotoCount,
     },
     mode,
   })
