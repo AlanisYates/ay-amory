@@ -141,7 +141,11 @@ export function exportDrillsToJson(drills: DrillDefinition[]): string {
     schemaVersion: 1,
     app: 'ay-amory-drills',
     exportedAt: new Date().toISOString(),
-    drills: drills.map(({ builtIn: _builtIn, ...rest }) => rest),
+    drills: drills.map((drill) => {
+      const copy: Partial<DrillDefinition> = { ...drill }
+      delete copy.builtIn
+      return copy as Omit<DrillDefinition, 'builtIn'>
+    }),
   }
   return JSON.stringify(bundle, null, 2)
 }

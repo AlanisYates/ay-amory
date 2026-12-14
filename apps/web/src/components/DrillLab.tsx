@@ -83,10 +83,7 @@ export default function DrillLab() {
   const [showImportExport, setShowImportExport] = useState(false)
 
   // Audio controls
-  const audioRef = useRef<DrillAudioEngine | null>(null)
-  if (!audioRef.current) {
-    audioRef.current = new DrillAudioEngine()
-  }
+  const [audio] = useState(() => new DrillAudioEngine())
   const [audioPrefs, setAudioPrefs] = useState<AudioPrefs>(() =>
     loadFromStorage<AudioPrefs>(AUDIO_PREFS_KEY, {
       profile: 'headphone',
@@ -100,6 +97,7 @@ export default function DrillLab() {
 
   // Runner state
   const [phase, setPhase] = useState<RunPhase>('idle')
+  const [timerRunning, setTimerRunning] = useState(false)
   const [runMode, setRunMode] = useState<'dry-fire' | 'live-fire'>('dry-fire')
   const [parDeltaSec, setParDeltaSec] = useState(0)
   const [manualAdvance, setManualAdvance] = useState(false)
@@ -176,28 +174,27 @@ export default function DrillLab() {
 
   // Sync audio flags & persist preferences
   useEffect(() => {
-    const audio = audioRef.current
-    if (!audio) return
-    audio.muted = muted
-    audio.voiceEnabled = voiceEnabled
-    audio.profile = audioPrefs.profile
-    audio.volume = audioPrefs.volume
+    audio.configure({
+      muted,
+      voiceEnabled,
+      profile: audioPrefs.profile,
+      volume: audioPrefs.volume,
+    })
     try {
       localStorage.setItem(AUDIO_PREFS_KEY, JSON.stringify(audioPrefs))
     } catch {
       // ignore
     }
-  }, [muted, voiceEnabled, audioPrefs])
+  }, [audio, muted, voiceEnabled, audioPrefs])
 
   // Cleanup on unmount
   useEffect(() => {
-    const audio = audioRef.current
     return () => {
       runTokenRef.current += 1
       if (rafRef.current !== null) cancelAnimationFrame(rafRef.current)
-      audio?.dispose()
+      audio.dispose()
     }
-  }, [])
+  }, [audio])
 
   const stopTimerLoop = useCallback(() => {
     if (rafRef.current !== null) {
@@ -205,11 +202,13 @@ export default function DrillLab() {
       rafRef.current = null
     }
     timerStartRef.current = null
+    setTimerRunning(false)
   }, [])
 
   const startTimerLoop = useCallback(() => {
     stopTimerLoop()
     timerStartRef.current = performance.now()
+    setTimerRunning(true)
     const tick = () => {
       if (timerStartRef.current === null) return
       setElapsedMs(performance.now() - timerStartRef.current)
@@ -226,10 +225,9 @@ export default function DrillLab() {
         nextRepResolverRef.current = null
       }
       stopTimerLoop()
-      const audio = audioRef.current
-      audio?.cancelSpeech()
-      audio?.stopKeepAlive()
-      void audio?.releaseWakeLock()
+      audio.cancelSpeech()
+      audio.stopKeepAlive()
+      void audio.releaseWakeLock()
       setKeepAliveOn(false)
 
       if (resetToIdle) {
@@ -243,7 +241,7 @@ export default function DrillLab() {
         setParHit(false)
       }
     },
-    [stopTimerLoop],
+    [audio, stopTimerLoop],
   )
 
   const handleSelectDrill = (drill: DrillDefinition) => {
@@ -301,17 +299,18 @@ export default function DrillLab() {
 
   const sleepCancellable = (ms: number, token: number): Promise<boolean> =>
     new Promise((resolve) => {
+      let checkInterval = 0
       const id = window.setTimeout(() => {
+        window.clearInterval(checkInterval)
         resolve(runTokenRef.current === token)
       }, ms)
-      const checkInterval = window.setInterval(() => {
+      checkInterval = window.setInterval(() => {
         if (runTokenRef.current !== token) {
           window.clearTimeout(id)
           window.clearInterval(checkInterval)
           resolve(false)
         }
       }, 60)
-      window.setTimeout(() => window.clearInterval(checkInterval), ms + 100)
     })
 
   const startDrill = async () => {
@@ -320,7 +319,6 @@ export default function DrillLab() {
     const token = runTokenRef.current + 1
     runTokenRef.current = token
 
-    const audio = audioRef.current!
     const ka = audio.startKeepAlive()
     setKeepAliveOn(ka)
     void audio.acquireWakeLock()
@@ -549,10 +547,10 @@ export default function DrillLab() {
         <div className="max-w-6xl mx-auto px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <a
-              href="/"
+              href="/#/tools"
               className="text-xs font-medium px-2.5 py-1.5 rounded-lg border border-stone-200 dark:border-stone-800 text-stone-600 dark:text-stone-400 hover:bg-stone-100 dark:hover:bg-stone-900"
             >
-              ← Armory
+              ← Tools
             </a>
             <div className="flex items-center gap-2">
               <span className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-amber-500 text-stone-950">
@@ -632,10 +630,8 @@ export default function DrillLab() {
                           type="button"
                           onClick={() => {
                             setAudioPrefs((prev) => ({ ...prev, profile: p.id }))
-                            if (audioRef.current) {
-                              audioRef.current.profile = p.id
-                              audioRef.current.playBeep('start', p.id)
-                            }
+                            audio.configure({ profile: p.id })
+                            audio.playBeep('start', p.id)
                           }}
                           className={`w-full text-left rounded-xl border px-3 py-2 transition cursor-pointer ${
                             active
@@ -680,7 +676,7 @@ export default function DrillLab() {
                       onChange={(e) => {
                         const vol = Number(e.target.value)
                         setAudioPrefs((prev) => ({ ...prev, volume: vol }))
-                        if (audioRef.current) audioRef.current.volume = vol
+                        audio.configure({ volume: vol })
                       }}
                       className="w-full accent-amber-500 cursor-pointer"
                     />
@@ -690,21 +686,21 @@ export default function DrillLab() {
                   <div className="grid grid-cols-3 gap-1.5 pt-1">
                     <button
                       type="button"
-                      onClick={() => audioRef.current?.playBeep('start')}
+                      onClick={() => audio.playBeep('start')}
                       className="px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
                     >
                       Test Start
                     </button>
                     <button
                       type="button"
-                      onClick={() => audioRef.current?.playBeep('par')}
+                      onClick={() => audio.playBeep('par')}
                       className="px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 cursor-pointer"
                     >
                       Test Par
                     </button>
                     <button
                       type="button"
-                      onClick={() => audioRef.current?.playBeep('tick')}
+                      onClick={() => audio.playBeep('tick')}
                       className="px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-stone-200/80 dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-300 dark:hover:bg-stone-700 cursor-pointer"
                     >
                       Test Tick
@@ -829,7 +825,7 @@ export default function DrillLab() {
               {/* Giant Glanceable Stage Display */}
               <div
                 className={`px-6 py-8 text-center transition-colors ${
-                  phase === 'running' && timerStartRef.current !== null
+                  phase === 'running' && timerRunning
                     ? 'bg-emerald-500/10 dark:bg-emerald-500/15'
                     : parHit
                       ? 'bg-amber-500/15'
@@ -866,7 +862,7 @@ export default function DrillLab() {
                 ) : (
                   <div
                     className={`text-2xl sm:text-3xl font-black tracking-tight ${
-                      phase === 'running' && timerStartRef.current !== null
+                      phase === 'running' && timerRunning
                         ? 'text-emerald-600 dark:text-emerald-400'
                         : parHit
                           ? 'text-amber-600 dark:text-amber-400'
@@ -1048,7 +1044,7 @@ export default function DrillLab() {
 
                 <button
                   type="button"
-                  disabled={phase !== 'running' || timerStartRef.current === null}
+                  disabled={phase !== 'running' || !timerRunning}
                   onClick={recordSimulatedShot}
                   className="w-full py-3 rounded-xl border-2 border-dashed border-amber-500/50 bg-amber-500/10 hover:bg-amber-500/20 text-amber-700 dark:text-amber-300 font-bold text-sm disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
                 >
@@ -1323,7 +1319,7 @@ export default function DrillLab() {
       {editorDrill !== undefined && (
         <DrillEditorModal
           initialDrill={editorDrill}
-          audio={audioRef.current!}
+          audio={audio}
           onClose={() => setEditorDrill(undefined)}
           onSave={handleSaveDrill}
         />

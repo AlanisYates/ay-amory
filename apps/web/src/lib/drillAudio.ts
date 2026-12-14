@@ -52,6 +52,18 @@ export class DrillAudioEngine {
   public volume = 0.75
   public profile: BeepProfileId = 'headphone'
 
+  public configure(opts: {
+    muted?: boolean
+    voiceEnabled?: boolean
+    volume?: number
+    profile?: BeepProfileId
+  }): void {
+    if (opts.muted !== undefined) this.muted = opts.muted
+    if (opts.voiceEnabled !== undefined) this.voiceEnabled = opts.voiceEnabled
+    if (opts.volume !== undefined) this.volume = opts.volume
+    if (opts.profile !== undefined) this.profile = opts.profile
+  }
+
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null
     const AudioCtx =

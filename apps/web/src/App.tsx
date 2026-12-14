@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback, useMemo, useRef, createContext, useContext } from 'react'
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar } from 'recharts'
 import { OnboardingHomeCard, OnboardingWizard, isOnboardingDismissed, dismissOnboarding, type OnboardingStep } from './components/OnboardingWizard'
+import { ToolsHub } from './components/ToolsHub'
 
 type ConfirmOptions = {
   title: string
@@ -10124,8 +10125,8 @@ function BottomTabBar({ tab, activeSession, stagedCount, cleaningDue, onGo, onSt
   onStart: () => void
   onResume: () => void
 }) {
-  // Backup lives under Home — keep Home lit there.
-  const on = (k: TabKey) => tab === k || (tab === 'backup' && k === 'home')
+  // Backup and Tools live under Home — keep Home lit there.
+  const on = (k: TabKey) => tab === k || ((tab === 'backup' || tab === 'tools') && k === 'home')
   const running = !!activeSession?.startedAt
   const staged = !activeSession && stagedCount > 0
   return (
@@ -10433,6 +10434,14 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
           <h1 className="text-xl font-bold tracking-tight">ay-armory</h1>
           <div className="flex items-center gap-2">
             <span className="text-sm text-neutral-500 dark:text-neutral-400 hidden sm:inline">{user.email}</span>
+            <button onClick={() => go({ tab: 'tools', caliber: null, weaponId: null, ammoId: null })} title="Training & Armory Tools"
+              className={`h-9 px-3 rounded-lg border text-sm font-semibold cursor-pointer transition-colors ${
+                tab === 'tools'
+                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900'
+                  : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-800'
+              }`}>
+              Tools
+            </button>
             <button onClick={() => setShowPpr(true)} title="PPR calculator"
               className="h-9 px-3 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm font-semibold text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer transition-colors">
               PPR
@@ -10806,6 +10815,16 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
             <ExportImportTab onImported={loadInventory} />
           </div>
         )}
+
+        {tab === 'tools' && (
+          <div>
+            <button onClick={() => go({ tab: 'home', caliber: null, weaponId: null, ammoId: null })} className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer mb-4">← Back to Home</button>
+            <ToolsHub
+              onOpenPpr={() => setShowPpr(true)}
+              onOpenBackup={() => go({ tab: 'backup', caliber: null, weaponId: null, ammoId: null })}
+            />
+          </div>
+        )}
       </main>
       <BottomTabBar
         tab={tab}
@@ -10988,7 +11007,7 @@ function AuthView({ onLogin }: { onLogin: (user: User, token: string) => void })
 
 // ── App root ──────────────────────────────────────────────────────────────
 
-const APP_TABS = ['home', 'range', 'ammo', 'guns', 'backup'] as const
+const APP_TABS = ['home', 'range', 'ammo', 'guns', 'backup', 'tools'] as const
 type TabKey = typeof APP_TABS[number]
 
 // Legacy top-tab hashes map onto the 5 bottom tabs (openGym-style:

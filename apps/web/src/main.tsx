@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client'
 import './index.css'
 import App from './App.tsx'
 
+// eslint-disable-next-line react-refresh/only-export-components
 const DrillLab = lazy(() => import('./components/DrillLab.tsx'))
 const isDrillLab =
   window.location.pathname === '/drill-lab' ||
