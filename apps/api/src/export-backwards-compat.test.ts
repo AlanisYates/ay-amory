@@ -612,3 +612,72 @@ describe('Range day gear era (0003) backups', () => {
     expect(staged.rangeGear?.essentials).toHaveLength(2)
   })
 })
+
+describe('Ammo UPC & boxSize (0006) backwards compatibility', () => {
+  beforeEach(() => resetTables())
+
+  it('legacy backups without upc/boxSize import cleanly with null defaults', async () => {
+    const fixture = loadFixture(FIXTURES.baseline)
+    const { res } = await importBackup(fixture, 'replace')
+    expect(res.status).toBe(200)
+    expect(tables.ammo_types).toHaveLength(2)
+    for (const row of tables.ammo_types) {
+      expect(row.upc).toBeNull()
+      expect(row.boxSize).toBeNull()
+    }
+  })
+
+  it('round-trips upc and boxSize on replace and avoids duplicate UPC collisions on merge', async () => {
+    const payload = {
+      version: '1',
+      ammoTypes: [
+        {
+          id: 1,
+          name: 'Blazer Brass 9mm 115gr',
+          caliber: '9mm',
+          grain: 115,
+          brand: 'Blazer',
+          upc: '076683520004',
+          boxSize: 50,
+        },
+        {
+          id: 2,
+          name: 'Federal 5.56 M193',
+          caliber: '5.56 NATO',
+          grain: 55,
+          brand: 'Federal',
+          upc: '029465061500',
+          boxSize: 20,
+        },
+      ],
+    }
+
+    const { secondExport } = await expectCleanRoundTrip(payload)
+    const blazer = secondExport.json.ammoTypes.find((a: any) => a.name === 'Blazer Brass 9mm 115gr')
+    expect(blazer.upc).toBe('076683520004')
+    expect(blazer.boxSize).toBe(50)
+
+    // Merge another backup containing a differently named ammo type with the same UPC:
+    // import should succeed without crashing by clearing the conflicting UPC.
+    const conflicting = {
+      version: '1',
+      ammoTypes: [
+        {
+          id: 99,
+          name: 'Blazer Brass Alias',
+          caliber: '9mm',
+          grain: 115,
+          brand: 'CCI',
+          upc: '076683520004',
+          boxSize: 50,
+        },
+      ],
+    }
+    const mergeRes = await importBackup(conflicting, 'merge')
+    expect(mergeRes.res.status).toBe(200)
+    const alias = tables.ammo_types.find((a) => a.name === 'Blazer Brass Alias')
+    expect(alias).toBeTruthy()
+    expect(alias?.upc).toBeNull()
+    expect(alias?.boxSize).toBe(50)
+  })
+})

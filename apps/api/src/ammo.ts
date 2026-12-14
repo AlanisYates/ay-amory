@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { jwt } from 'hono/jwt'
 import { HTTPException } from 'hono/http-exception'
 import { ammoRepository, type RangeDayGearPlan } from './ammo-repository'
+import { normalizeUpc, isValidUpcCode, lookupUpcExternal } from './upc'
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret'
 
@@ -28,6 +29,35 @@ function getUserId(c: Parameters<typeof ammo.get>[1]): number {
 
 // ── Ammo Types ──────────────────────────────────────────────────────────────
 
+function parseOptionalBoxSize(
+  raw: unknown,
+): { ok: true; value: number | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null || raw === '') return { ok: true, value: null }
+  const n = Number(raw)
+  if (!Number.isInteger(n) || n < 1 || n > 100000) {
+    return { ok: false, error: 'boxSize must be a positive integer' }
+  }
+  return { ok: true, value: n }
+}
+
+function parseOptionalUpc(
+  raw: unknown,
+): { ok: true; value: string | null } | { ok: false; error: string } {
+  if (raw === undefined || raw === null || raw === '') return { ok: true, value: null }
+  if (typeof raw !== 'string') return { ok: false, error: 'upc must be a string' }
+  const normalized = normalizeUpc(raw)
+  if (!normalized) return { ok: true, value: null }
+  if (!isValidUpcCode(normalized)) {
+    return { ok: false, error: 'upc must be 6-32 alphanumeric characters' }
+  }
+  return { ok: true, value: normalized }
+}
+
+function isPgUniqueViolation(err: unknown): boolean {
+  const rec = err as { code?: string; cause?: { code?: string } } | null
+  return rec?.code === '23505' || rec?.cause?.code === '23505'
+}
+
 // GET /ammo/types
 ammo.get('/types', async (c) => {
   const userId = getUserId(c)
@@ -45,8 +75,104 @@ ammo.post('/types', async (c) => {
     return c.json({ error: 'name and caliber are required' }, 400)
   }
 
-  const type = await ammoRepository.createAmmoType({ userId, name, caliber, grain, brand, description })
-  return c.json(type, 201)
+  const parsedUpc = parseOptionalUpc(body.upc)
+  if (!parsedUpc.ok) return c.json({ error: parsedUpc.error }, 400)
+
+  const parsedBoxSize = parseOptionalBoxSize(body.boxSize)
+  if (!parsedBoxSize.ok) return c.json({ error: parsedBoxSize.error }, 400)
+
+  if (parsedUpc.value) {
+    const existing = await ammoRepository.getAmmoTypeByUpc(userId, parsedUpc.value)
+    if (existing) {
+      return c.json(
+        { error: `UPC ${parsedUpc.value} is already linked to "${existing.name}"`, existingAmmoTypeId: existing.id },
+        409,
+      )
+    }
+  }
+
+  try {
+    const type = await ammoRepository.createAmmoType({
+      userId,
+      name,
+      caliber,
+      grain,
+      brand,
+      description,
+      upc: parsedUpc.value,
+      boxSize: parsedBoxSize.value,
+    })
+    return c.json(type, 201)
+  } catch (err) {
+    if (isPgUniqueViolation(err)) {
+      return c.json({ error: 'This UPC is already linked to another ammo type' }, 409)
+    }
+    throw err
+  }
+})
+
+// GET /ammo/upc/:code — 3-tier UPC lookup (Tier 1 local -> Tier 2 UPCitemdb -> Tier 3 fallback)
+ammo.get('/upc/:code', async (c) => {
+  const userId = getUserId(c)
+  const rawCode = c.req.param('code')
+  const code = normalizeUpc(rawCode)
+
+  if (!code || !isValidUpcCode(code)) {
+    return c.json({ error: 'Invalid UPC / barcode format' }, 400)
+  }
+
+  // Tier 1: Local ammo_types match
+  const localMatch = await ammoRepository.getAmmoTypeByUpc(userId, code)
+  if (localMatch) {
+    const balance = await ammoRepository.getAmmoTypeBalance(localMatch.id)
+    return c.json({
+      tier: 1,
+      code,
+      matched: true,
+      ammoType: { ...localMatch, balance },
+      suggestion: null,
+      externalStatus: 'skipped',
+      externalMessage: null,
+    })
+  }
+
+  // Tier 2: Public UPCitemdb trial lookup (safe fallback on miss / rate-limit / offline)
+  const skipExternal = c.req.query('skipExternal') === '1'
+  if (skipExternal) {
+    return c.json({
+      tier: 3,
+      code,
+      matched: false,
+      ammoType: null,
+      suggestion: null,
+      externalStatus: 'skipped',
+      externalMessage: 'External lookup skipped.',
+    })
+  }
+
+  const external = await lookupUpcExternal(code)
+  if (external.status === 'hit' && external.suggestion) {
+    return c.json({
+      tier: 2,
+      code,
+      matched: false,
+      ammoType: null,
+      suggestion: external.suggestion,
+      externalStatus: 'hit',
+      externalMessage: null,
+    })
+  }
+
+  // Tier 3: Manual link or create fallback
+  return c.json({
+    tier: 3,
+    code,
+    matched: false,
+    ammoType: null,
+    suggestion: null,
+    externalStatus: external.status,
+    externalMessage: external.message ?? null,
+  })
 })
 
 // GET /ammo/types/:id/transactions  — full transaction history for one ammo type
@@ -73,9 +199,39 @@ ammo.patch('/types/:id', async (c) => {
   const userId = getUserId(c)
   const id = Number(c.req.param('id'))
   const body = await c.req.json()
-  const updated = await ammoRepository.updateAmmoType(id, userId, body)
-  if (!updated) return c.json({ error: 'Not found' }, 404)
-  return c.json(updated)
+  const patch: Record<string, unknown> = { ...body }
+
+  if (body.upc !== undefined) {
+    const parsedUpc = parseOptionalUpc(body.upc)
+    if (!parsedUpc.ok) return c.json({ error: parsedUpc.error }, 400)
+    if (parsedUpc.value) {
+      const existing = await ammoRepository.getAmmoTypeByUpc(userId, parsedUpc.value)
+      if (existing && existing.id !== id) {
+        return c.json(
+          { error: `UPC ${parsedUpc.value} is already linked to "${existing.name}"`, existingAmmoTypeId: existing.id },
+          409,
+        )
+      }
+    }
+    patch.upc = parsedUpc.value
+  }
+
+  if (body.boxSize !== undefined) {
+    const parsedBoxSize = parseOptionalBoxSize(body.boxSize)
+    if (!parsedBoxSize.ok) return c.json({ error: parsedBoxSize.error }, 400)
+    patch.boxSize = parsedBoxSize.value
+  }
+
+  try {
+    const updated = await ammoRepository.updateAmmoType(id, userId, patch)
+    if (!updated) return c.json({ error: 'Not found' }, 404)
+    return c.json(updated)
+  } catch (err) {
+    if (isPgUniqueViolation(err)) {
+      return c.json({ error: 'This UPC is already linked to another ammo type' }, 409)
+    }
+    throw err
+  }
 })
 
 // DELETE /ammo/types/:id
