@@ -8575,54 +8575,148 @@ function LiveRangeCard({ session, onResume }: { session: RangeDaySession; onResu
   )
 }
 
-function StagedHomeCard({ pack, hasActive, onStart, onReview }: {
+function StagedHomeCard({ pack, ammoTypes, hasActive, onStart, onReview }: {
   pack: { id: number; note: string | null }
+  ammoTypes: AmmoType[]
   hasActive: boolean
   onStart: (id: number) => void
   onReview: (id: number) => void
 }) {
   const [detail, setDetail] = useState<any>(null)
+  const [checklistOpen, setChecklistOpen] = useState(false)
   useEffect(() => {
     let cancelled = false
     apiFetch(`/ammo/range-days/${pack.id}`).then(r => r.ok ? r.json() : null).then(d => { if (!cancelled) setDetail(d) }).catch(() => {})
     return () => { cancelled = true }
   }, [pack.id])
-  const guns: string[] = (detail?.weapons ?? []).map((w: any) => w.name ?? `Gun #${w.id}`)
+
+  const guns: { id?: number; name: string; caliber?: string }[] = (detail?.weapons ?? []).map((w: any) => ({
+    id: w.id,
+    name: w.name ?? `Gun #${w.id}`,
+    caliber: w.caliber ?? '',
+  }))
+  const visibleGuns = guns.slice(0, 3)
+  const extraGunCount = Math.max(0, guns.length - visibleGuns.length)
   const total = ((detail?.bag ?? []) as any[]).reduce((s, b) => s + (b.inBag ?? b.taken ?? b.quantity ?? 0), 0)
-  const typeCount = ((detail?.bag ?? []) as any[]).length
+  const progress = detail ? computePackingProgress({ weapons: detail.weapons ?? [], bag: detail.bag ?? [], rangeGear: detail.rangeGear ?? null }) : null
+  const allPacked = progress != null && progress.total > 0 && progress.packed === progress.total
+  const pct = progress != null && progress.total > 0 ? Math.round((progress.packed / progress.total) * 100) : 0
+
   return (
-    <div className="rounded-2xl border-2 border-dashed border-blue-300 dark:border-blue-800 bg-blue-50/50 dark:bg-blue-950/20 p-4">
-      <div className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
-          <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 truncate">{pack.note || 'Untitled pack'}</p>
-          <p className="text-xs text-neutral-500 dark:text-neutral-400">Packed at home · clock hasn&apos;t started</p>
+    <>
+      <div className="rounded-2xl bg-zinc-900 text-zinc-50 border border-zinc-800 overflow-hidden shadow-sm dark:shadow-none">
+        {progress != null && progress.total > 0 && (
+          <div className="h-[3px] bg-zinc-800 w-full">
+            <div
+              className={`h-full transition-[width,background-color] duration-300 ease-out ${allPacked ? 'bg-green-600' : 'bg-blue-500'}`}
+              style={{ width: `${pct}%` }}
+            />
+          </div>
+        )}
+        <div className="p-3.5 pb-3">
+          <div className="flex items-center justify-between gap-2">
+            <span className={`inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider transition-colors duration-200 ${allPacked ? 'text-green-400' : 'text-blue-300'}`}>
+              <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
+              {allPacked ? 'Ready to shoot' : 'Staged pack'}
+            </span>
+            {progress != null && progress.total > 0 ? (
+              <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full tabular-nums shrink-0 transition-colors duration-200 ${allPacked ? 'bg-green-950 text-green-300' : 'bg-zinc-800 text-zinc-300'}`}>
+                {progress.packed}/{progress.total} packed{allPacked ? ' ✓' : ''}
+              </span>
+            ) : (
+              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 shrink-0">Staged</span>
+            )}
+          </div>
+
+          <p className="text-base font-bold tracking-tight text-zinc-50 truncate mt-1 mb-2.5">
+            {pack.note || 'Untitled pack'}
+          </p>
+
+          <div className="rounded-xl bg-zinc-800/70 border border-zinc-700/60 px-3 py-2.5 flex items-center justify-between gap-3">
+            {detail == null ? (
+              <p className="text-xs text-zinc-400">Loading pack…</p>
+            ) : (
+              <>
+                <div className="flex flex-wrap gap-1.5 flex-1 min-w-0">
+                  {visibleGuns.length > 0 ? (
+                    <>
+                      {visibleGuns.map((g, i) => (
+                        <span key={g.id ?? i} className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100 bg-zinc-800 border border-zinc-700/80 px-2 py-0.5 rounded-md max-w-full">
+                          <span className="truncate">{g.name}</span>
+                          {g.caliber && <span className="text-[11px] font-normal text-zinc-400 shrink-0">{g.caliber}</span>}
+                        </span>
+                      ))}
+                      {extraGunCount > 0 && (
+                        <span className="inline-flex items-center text-xs font-medium text-zinc-400 bg-zinc-800/80 border border-zinc-700/60 px-2 py-0.5 rounded-md">
+                          +{extraGunCount} more
+                        </span>
+                      )}
+                    </>
+                  ) : (
+                    <span className="text-xs text-zinc-400">No weapons selected</span>
+                  )}
+                </div>
+                <span className="w-px self-stretch bg-zinc-700/80 shrink-0" aria-hidden="true" />
+                <div className="text-right shrink-0 pl-0.5">
+                  <p className="text-[9px] uppercase tracking-wider text-zinc-400">Rounds</p>
+                  <p className="text-base font-bold tabular-nums text-zinc-50 leading-tight">{total.toLocaleString()}</p>
+                </div>
+              </>
+            )}
+          </div>
+
+          <button
+            type="button"
+            onClick={() => onStart(pack.id)}
+            disabled={hasActive}
+            title={hasActive ? 'End the current range day first' : undefined}
+            className={`group mt-3 w-full px-3.5 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between border transition-all duration-200 active:scale-[0.985] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
+              allPacked
+                ? 'bg-green-600 border-green-600 text-white hover:bg-green-500'
+                : 'bg-zinc-800 border-zinc-700 text-zinc-100 hover:bg-zinc-700/80'
+            }`}
+          >
+            <span>Start range day</span>
+            <span className="transition-transform duration-200 group-hover:translate-x-0.5">→</span>
+          </button>
         </div>
-        <span className="text-xs px-2 py-0.5 rounded-full font-medium bg-blue-100 text-blue-800 dark:bg-blue-900/40 dark:text-blue-300 shrink-0">Staged</span>
+
+        <div className="border-t border-dashed border-zinc-800 bg-zinc-950/70 px-3.5 py-2.5 flex items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => onReview(pack.id)}
+            className="text-xs font-semibold text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
+          >
+            Review pack →
+          </button>
+          <button
+            type="button"
+            onClick={() => setChecklistOpen(true)}
+            disabled={detail == null}
+            className={`text-xs font-semibold tabular-nums transition-colors cursor-pointer disabled:opacity-40 ${
+              allPacked ? 'text-green-400 hover:text-green-300' : 'text-zinc-300 hover:text-zinc-100'
+            }`}
+          >
+            {progress != null && progress.total > 0
+              ? `Checklist (${progress.packed}/${progress.total}${allPacked ? ' ✓' : ''})`
+              : 'Checklist'}
+          </button>
+        </div>
       </div>
-      {detail == null ? (
-        <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-2">Loading pack…</p>
-      ) : (
-        <>
-          {guns.length > 0 && (
-            <div className="flex flex-wrap gap-1.5 mt-2">
-              {guns.map((g, i) => (
-                <span key={i} className="text-xs px-2 py-0.5 rounded-full bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300">{g}</span>
-              ))}
-            </div>
-          )}
-          {typeCount > 0 && (
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-2 tabular-nums">{total.toLocaleString()} rds packed · {typeCount} type{typeCount !== 1 ? 's' : ''}</p>
-          )}
-        </>
+
+      {checklistOpen && detail && (
+        <PackingChecklistModal
+          sessionId={pack.id}
+          title={detail.note || pack.note || 'Untitled pack'}
+          weapons={detail.weapons ?? []}
+          bag={detail.bag ?? []}
+          ammoTypes={ammoTypes}
+          rangeGear={detail.rangeGear ?? null}
+          onUpdated={next => setDetail((prev: any) => prev ? { ...prev, rangeGear: next } : prev)}
+          onClose={() => setChecklistOpen(false)}
+        />
       )}
-      <button onClick={() => onStart(pack.id)} disabled={hasActive} title={hasActive ? 'End the current range day first' : undefined}
-        className="mt-3 w-full px-4 py-2.5 bg-blue-600 text-white rounded-xl text-sm font-semibold hover:bg-blue-700 cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed">
-        Start range day
-      </button>
-      <button onClick={() => onReview(pack.id)} className="mt-2 w-full text-xs text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer">
-        Review pack →
-      </button>
-    </div>
+    </>
   )
 }
 
@@ -8753,8 +8847,8 @@ function LastBackupWidget({ onOpen }: { onOpen: () => void }) {
   )
 }
 
-function InventoryDashboard({ inventory, weapons, totals, maintenance, activeSession, stagedPacks, lastEnded, pastCount, sessionDates, onResume, onStartPack, onReviewPacks, onViewRange, onViewBackup, onCaliberClick, onWeaponClick, onViewAmmo, onViewWeapons }: {
-  inventory: InventoryItem[]; weapons: Weapon[]; totals: Record<number, number>; maintenance: WeaponMaintenanceSummary
+function InventoryDashboard({ inventory, ammoTypes, weapons, totals, maintenance, activeSession, stagedPacks, lastEnded, pastCount, sessionDates, onResume, onStartPack, onReviewPacks, onViewRange, onViewBackup, onCaliberClick, onWeaponClick, onViewAmmo, onViewWeapons }: {
+  inventory: InventoryItem[]; ammoTypes: AmmoType[]; weapons: Weapon[]; totals: Record<number, number>; maintenance: WeaponMaintenanceSummary
   activeSession: RangeDaySession | null
   stagedPacks: { id: number; note: string | null }[]
   lastEnded: { id: number; note: string | null; startedAt: string | null; endedAt: string | null } | null
@@ -8804,7 +8898,7 @@ function InventoryDashboard({ inventory, weapons, totals, maintenance, activeSes
       {stagedPacks.length > 0 && (
         <div className="flex flex-col gap-3 mb-6">
           {stagedPacks.map(p => (
-            <StagedHomeCard key={p.id} pack={p} hasActive={activeSession != null} onStart={onStartPack} onReview={onReviewPacks} />
+            <StagedHomeCard key={p.id} pack={p} ammoTypes={ammoTypes} hasActive={activeSession != null} onStart={onStartPack} onReview={onReviewPacks} />
           ))}
         </div>
       )}
@@ -10777,6 +10871,7 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
               )}
               <InventoryDashboard
                 inventory={inventory}
+                ammoTypes={ammoTypes}
                 weapons={weapons}
                 totals={weaponTotals}
                 maintenance={weaponMaintenance}
