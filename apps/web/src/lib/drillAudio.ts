@@ -1,5 +1,41 @@
 import type { BeepTone } from './drillTypes'
 
+export type BeepProfileId = 'headphone' | 'low' | 'chime' | 'classic' | 'sharp'
+
+export interface BeepProfileInfo {
+  id: BeepProfileId
+  label: string
+  description: string
+}
+
+export const BEEP_PROFILES: BeepProfileInfo[] = [
+  {
+    id: 'headphone',
+    label: 'Warm Headphone',
+    description: 'Smooth 1050 Hz tone — crisp without ear fatigue in headphones',
+  },
+  {
+    id: 'low',
+    label: 'Low & Deep',
+    description: 'Punchy 660 Hz tone — gentle at higher volumes',
+  },
+  {
+    id: 'chime',
+    label: 'Soft Chime',
+    description: 'Rising/falling tonal chime — great for dry-fire at home',
+  },
+  {
+    id: 'classic',
+    label: 'Classic Timer',
+    description: 'Traditional 1850 Hz shot-timer beep, slightly softened',
+  },
+  {
+    id: 'sharp',
+    label: 'Range Piercer',
+    description: 'High 2450 Hz buzzer — cuts through heavy ear-pro outdoors',
+  },
+]
+
 interface WakeLockSentinelLike {
   release: () => Promise<void>
 }
@@ -13,7 +49,8 @@ export class DrillAudioEngine {
 
   public muted = false
   public voiceEnabled = true
-  public volume = 0.85
+  public volume = 0.75
+  public profile: BeepProfileId = 'headphone'
 
   private ensureContext(): AudioContext | null {
     if (typeof window === 'undefined') return null
@@ -106,6 +143,7 @@ export class DrillAudioEngine {
     type: OscillatorType,
     offsetSec = 0,
     gainScale = 1,
+    attackSec = 0.006,
   ): void {
     if (this.muted) return
     const ctx = this.ensureContext()
@@ -114,46 +152,96 @@ export class DrillAudioEngine {
     const now = ctx.currentTime + offsetSec
     const osc = ctx.createOscillator()
     const gain = ctx.createGain()
-    const peak = Math.max(0.05, Math.min(1, this.volume * gainScale))
+    const peak = Math.max(0.03, Math.min(1, this.volume * gainScale))
 
     osc.type = type
     osc.frequency.setValueAtTime(freq, now)
 
     gain.gain.setValueAtTime(0.0001, now)
-    gain.gain.linearRampToValueAtTime(peak, now + 0.004)
-    gain.gain.setValueAtTime(peak, now + Math.max(0.01, durationSec - 0.012))
+    gain.gain.linearRampToValueAtTime(peak, now + attackSec)
+    gain.gain.setValueAtTime(
+      peak,
+      now + Math.max(attackSec + 0.008, durationSec - 0.02),
+    )
     gain.gain.exponentialRampToValueAtTime(0.0001, now + durationSec)
 
     osc.connect(gain)
     gain.connect(ctx.destination)
     osc.start(now)
-    osc.stop(now + durationSec + 0.01)
+    osc.stop(now + durationSec + 0.015)
   }
 
-  public playBeep(tone: BeepTone): void {
+  public playBeep(tone: BeepTone, overrideProfile?: BeepProfileId): void {
     if (this.muted) return
-    switch (tone) {
-      case 'start':
-        // Classic crisp high competition shot-timer BEEP
-        this.playOsc(2450, 0.24, 'square', 0, 0.55)
-        this.playOsc(2450, 0.24, 'sine', 0, 0.45)
+    const p = overrideProfile ?? this.profile
+
+    switch (p) {
+      case 'headphone':
+        if (tone === 'start') {
+          this.playOsc(1050, 0.21, 'sine', 0, 0.65, 0.008)
+          this.playOsc(1050, 0.21, 'triangle', 0, 0.2, 0.008)
+        } else if (tone === 'par') {
+          this.playOsc(780, 0.1, 'sine', 0, 0.6, 0.008)
+          this.playOsc(780, 0.12, 'sine', 0.13, 0.6, 0.008)
+        } else {
+          this.playOsc(680, 0.055, 'sine', 0, 0.45, 0.004)
+        }
         break
-      case 'par':
-        // Distinct double-beep so you immediately know par vs start
-        this.playOsc(1520, 0.11, 'triangle', 0, 0.75)
-        this.playOsc(1520, 0.13, 'triangle', 0.15, 0.75)
+
+      case 'low':
+        if (tone === 'start') {
+          this.playOsc(660, 0.23, 'sine', 0, 0.72, 0.008)
+          this.playOsc(330, 0.23, 'triangle', 0, 0.22, 0.008)
+        } else if (tone === 'par') {
+          this.playOsc(495, 0.11, 'sine', 0, 0.65, 0.008)
+          this.playOsc(495, 0.13, 'sine', 0.14, 0.65, 0.008)
+        } else {
+          this.playOsc(440, 0.06, 'triangle', 0, 0.48, 0.004)
+        }
         break
-      case 'tick':
-        // Tight cadence metronome click
-        this.playOsc(1080, 0.055, 'triangle', 0, 0.6)
+
+      case 'chime':
+        if (tone === 'start') {
+          this.playOsc(880, 0.12, 'sine', 0, 0.55, 0.008)
+          this.playOsc(1174.66, 0.18, 'sine', 0.07, 0.55, 0.008)
+        } else if (tone === 'par') {
+          this.playOsc(880, 0.11, 'sine', 0, 0.5, 0.008)
+          this.playOsc(659.25, 0.16, 'sine', 0.11, 0.52, 0.008)
+        } else {
+          this.playOsc(740, 0.05, 'sine', 0, 0.4, 0.004)
+        }
+        break
+
+      case 'classic':
+        if (tone === 'start') {
+          this.playOsc(1850, 0.22, 'triangle', 0, 0.65, 0.005)
+          this.playOsc(1850, 0.22, 'sine', 0, 0.35, 0.005)
+        } else if (tone === 'par') {
+          this.playOsc(1350, 0.11, 'triangle', 0, 0.6, 0.005)
+          this.playOsc(1350, 0.13, 'triangle', 0.15, 0.6, 0.005)
+        } else {
+          this.playOsc(1000, 0.055, 'triangle', 0, 0.5, 0.004)
+        }
+        break
+
+      case 'sharp':
+        if (tone === 'start') {
+          this.playOsc(2450, 0.24, 'square', 0, 0.45, 0.004)
+          this.playOsc(2450, 0.24, 'sine', 0, 0.4, 0.004)
+        } else if (tone === 'par') {
+          this.playOsc(1520, 0.11, 'triangle', 0, 0.7, 0.004)
+          this.playOsc(1520, 0.13, 'triangle', 0.15, 0.7, 0.004)
+        } else {
+          this.playOsc(1080, 0.055, 'triangle', 0, 0.55, 0.004)
+        }
         break
     }
   }
 
   public playRestChime(): void {
     if (this.muted) return
-    this.playOsc(660, 0.09, 'sine', 0, 0.35)
-    this.playOsc(880, 0.12, 'sine', 0.09, 0.3)
+    this.playOsc(587.33, 0.09, 'sine', 0, 0.28, 0.008)
+    this.playOsc(783.99, 0.13, 'sine', 0.09, 0.24, 0.008)
   }
 
   public cancelSpeech(): void {

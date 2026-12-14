@@ -10,12 +10,22 @@ import {
   makeId,
 } from '../lib/drillTypes'
 import { BUILT_IN_DRILLS } from '../lib/drillPresets'
-import { DrillAudioEngine } from '../lib/drillAudio'
+import {
+  BEEP_PROFILES,
+  type BeepProfileId,
+  DrillAudioEngine,
+} from '../lib/drillAudio'
 import { DrillEditorModal } from './DrillEditorModal'
 import { DrillImportExportModal } from './DrillImportExportModal'
 
 const CUSTOM_DRILLS_KEY = 'ay_amory_custom_drills_v1'
 const SESSION_LOGS_KEY = 'ay_amory_drill_sessions_v1'
+const AUDIO_PREFS_KEY = 'ay_amory_drill_audio_v1'
+
+interface AudioPrefs {
+  profile: BeepProfileId
+  volume: number
+}
 
 type RunPhase = 'idle' | 'running' | 'resting' | 'waiting-next' | 'complete'
 
@@ -77,6 +87,13 @@ export default function DrillLab() {
   if (!audioRef.current) {
     audioRef.current = new DrillAudioEngine()
   }
+  const [audioPrefs, setAudioPrefs] = useState<AudioPrefs>(() =>
+    loadFromStorage<AudioPrefs>(AUDIO_PREFS_KEY, {
+      profile: 'headphone',
+      volume: 0.75,
+    }),
+  )
+  const [showAudioMenu, setShowAudioMenu] = useState(false)
   const [muted, setMuted] = useState(false)
   const [voiceEnabled, setVoiceEnabled] = useState(true)
   const [keepAliveOn, setKeepAliveOn] = useState(false)
@@ -157,13 +174,20 @@ export default function DrillLab() {
     }
   }, [sessionLogs])
 
-  // Sync audio flags
+  // Sync audio flags & persist preferences
   useEffect(() => {
     const audio = audioRef.current
     if (!audio) return
     audio.muted = muted
     audio.voiceEnabled = voiceEnabled
-  }, [muted, voiceEnabled])
+    audio.profile = audioPrefs.profile
+    audio.volume = audioPrefs.volume
+    try {
+      localStorage.setItem(AUDIO_PREFS_KEY, JSON.stringify(audioPrefs))
+    } catch {
+      // ignore
+    }
+  }, [muted, voiceEnabled, audioPrefs])
 
   // Cleanup on unmount
   useEffect(() => {
@@ -562,18 +586,133 @@ export default function DrillLab() {
                 Audio Awake
               </span>
             )}
-            <button
-              type="button"
-              onClick={() => audioRef.current?.playBeep('start')}
-              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-stone-200 dark:border-stone-800 bg-stone-100/80 dark:bg-stone-900 hover:bg-stone-200 dark:hover:bg-stone-800 cursor-pointer"
-              title="Test Start Beep"
-            >
-              <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-                <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
-                <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-              </svg>
-              Test Beep
-            </button>
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setShowAudioMenu((o) => !o)}
+                className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium border cursor-pointer ${
+                  showAudioMenu
+                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-700 dark:text-amber-300'
+                    : 'border-stone-200 dark:border-stone-800 bg-stone-100/80 dark:bg-stone-900 hover:bg-stone-200 dark:hover:bg-stone-800'
+                }`}
+                title="Choose beep sound profile & volume"
+              >
+                <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" />
+                  <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
+                </svg>
+                <span>
+                  Tone:{' '}
+                  {BEEP_PROFILES.find((p) => p.id === audioPrefs.profile)?.label ??
+                    'Warm Headphone'}
+                </span>
+              </button>
+
+              {showAudioMenu && (
+                <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-stone-200 dark:border-stone-800 bg-white dark:bg-stone-950 shadow-2xl p-4 space-y-3 z-50">
+                  <div className="flex items-center justify-between">
+                    <span className="text-xs font-bold uppercase tracking-wider text-stone-500 dark:text-stone-400">
+                      Beep Sound Profile
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setShowAudioMenu(false)}
+                      className="text-xs text-stone-400 hover:text-stone-700 dark:hover:text-stone-200 cursor-pointer"
+                    >
+                      Done
+                    </button>
+                  </div>
+
+                  <div className="space-y-1.5">
+                    {BEEP_PROFILES.map((p) => {
+                      const active = audioPrefs.profile === p.id
+                      return (
+                        <button
+                          key={p.id}
+                          type="button"
+                          onClick={() => {
+                            setAudioPrefs((prev) => ({ ...prev, profile: p.id }))
+                            if (audioRef.current) {
+                              audioRef.current.profile = p.id
+                              audioRef.current.playBeep('start', p.id)
+                            }
+                          }}
+                          className={`w-full text-left rounded-xl border px-3 py-2 transition cursor-pointer ${
+                            active
+                              ? 'border-amber-500 bg-amber-500/12'
+                              : 'border-stone-200 dark:border-stone-800 hover:bg-stone-50 dark:hover:bg-stone-900'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between">
+                            <span className="text-xs font-semibold text-stone-900 dark:text-stone-100">
+                              {p.label}
+                            </span>
+                            {active && (
+                              <span className="text-[10px] font-bold text-amber-600 dark:text-amber-400">
+                                Active
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-stone-500 dark:text-stone-400 mt-0.5">
+                            {p.description}
+                          </div>
+                        </button>
+                      )
+                    })}
+                  </div>
+
+                  {/* Volume Slider */}
+                  <div className="pt-2 border-t border-stone-200 dark:border-stone-800 space-y-1.5">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-stone-600 dark:text-stone-300 font-medium">
+                        Beep Volume
+                      </span>
+                      <span className="font-mono text-stone-500 tabular-nums">
+                        {Math.round(audioPrefs.volume * 100)}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min={0.15}
+                      max={1}
+                      step={0.05}
+                      value={audioPrefs.volume}
+                      onChange={(e) => {
+                        const vol = Number(e.target.value)
+                        setAudioPrefs((prev) => ({ ...prev, volume: vol }))
+                        if (audioRef.current) audioRef.current.volume = vol
+                      }}
+                      className="w-full accent-amber-500 cursor-pointer"
+                    />
+                  </div>
+
+                  {/* Individual Tone Preview Buttons */}
+                  <div className="grid grid-cols-3 gap-1.5 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => audioRef.current?.playBeep('start')}
+                      className="px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 hover:bg-emerald-500/25 cursor-pointer"
+                    >
+                      Test Start
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => audioRef.current?.playBeep('par')}
+                      className="px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-amber-500/15 text-amber-700 dark:text-amber-300 hover:bg-amber-500/25 cursor-pointer"
+                    >
+                      Test Par
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => audioRef.current?.playBeep('tick')}
+                      className="px-2 py-1.5 rounded-lg text-[11px] font-semibold bg-stone-200/80 dark:bg-stone-800 text-stone-700 dark:text-stone-200 hover:bg-stone-300 dark:hover:bg-stone-700 cursor-pointer"
+                    >
+                      Test Tick
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
             <button
               type="button"
               onClick={() => setVoiceEnabled((v) => !v)}
