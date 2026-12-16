@@ -57,6 +57,47 @@ export function ToolsHub({ onOpenPpr, onOpenBackup }: ToolsHubProps) {
           </div>
         </a>
 
+        {/* Target Photo Lab */}
+        <a
+          href="/target-lab"
+          className="group rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-5 shadow-sm hover:border-indigo-500/70 dark:hover:border-indigo-500/60 transition flex flex-col justify-between gap-4"
+        >
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border border-indigo-500/30">
+                <svg
+                  className="w-5 h-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <circle cx="12" cy="12" r="9" />
+                  <circle cx="12" cy="12" r="5" />
+                  <circle cx="12" cy="12" r="1.5" />
+                </svg>
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 border border-indigo-500/30">
+                Beta
+              </span>
+            </div>
+            <div>
+              <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100 group-hover:text-indigo-600 dark:group-hover:text-indigo-400 transition-colors">
+                Target Photo Lab
+              </h3>
+              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
+                Auto-align target photos (supports 4-corner blue painter&apos;s tape lock) and diff
+                new bullet holes per string with MPI &amp; group analysis.
+              </p>
+            </div>
+          </div>
+          <div className="text-xs font-semibold text-indigo-600 dark:text-indigo-400 flex items-center gap-1">
+            Open Target Lab <span className="transition-transform group-hover:translate-x-0.5">→</span>
+          </div>
+        </a>
+
         {/* PPR Quick Calculator */}
         <button
           type="button"
