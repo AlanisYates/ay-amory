@@ -317,6 +317,7 @@ export function PhotoGallery({
   const [photos, setPhotos] = useState<PhotoItem[]>([])
   const [loading, setLoading] = useState(true)
   const [uploading, setUploading] = useState(false)
+  const [downloading, setDownloading] = useState(false)
   const [error, setError] = useState('')
   const [selectedId, setSelectedId] = useState<number | null>(null)
   const [lightboxIndex, setLightboxIndex] = useState<number | null>(null)
@@ -424,6 +425,53 @@ export function PhotoGallery({
     }
   }
 
+  const handleDownloadZip = async () => {
+    if (downloading || photos.length === 0) return
+    setDownloading(true)
+    setError('')
+    try {
+      const res = await fetch(
+        `/photos/download?entityType=${encodeURIComponent(entityType)}&entityId=${entityId}`,
+        { headers: authHeaders() },
+      )
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}))
+        throw new Error(data.error || 'Failed to download photos')
+      }
+      const blob = await res.blob()
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      const prefix = entityType.replace(/_/g, '-')
+      a.download = `${prefix}-${entityId}-photos.zip`
+      document.body.appendChild(a)
+      a.click()
+      a.remove()
+      URL.revokeObjectURL(url)
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Download failed')
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  const downloadZipBtn = photos.length > 0 && (
+    <button
+      type="button"
+      disabled={downloading}
+      onClick={() => void handleDownloadZip()}
+      className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-200 cursor-pointer disabled:opacity-50 transition-colors"
+      title={`Download all ${photos.length} full-resolution photos as a .zip`}
+    >
+      <svg className="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+        <polyline points="7 10 12 15 17 10" />
+        <line x1="12" x2="12" y1="15" y2="3" />
+      </svg>
+      {downloading ? 'Zipping…' : 'Download .zip'}
+    </button>
+  )
+
   const fileInput = (
     <input
       ref={inputRef}
@@ -502,7 +550,10 @@ export function PhotoGallery({
             {title ?? `Session Targets${photos.length > 0 ? ` (${photos.length})` : ''}`}
           </span>
           {photos.length > 0 && (
-            <span className="text-[11px] text-neutral-400 dark:text-neutral-500">Tap to inspect</span>
+            <div className="flex items-center gap-2">
+              <span className="text-[11px] text-neutral-400 dark:text-neutral-500 hidden sm:inline">Tap to inspect</span>
+              {downloadZipBtn}
+            </div>
           )}
         </div>
         <div className="flex items-center gap-2 overflow-x-auto pb-0.5">
@@ -548,15 +599,18 @@ export function PhotoGallery({
           <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
             {title ?? `Photos${photos.length > 0 ? ` (${photos.length})` : ''}`}
           </p>
-          <button
-            type="button"
-            disabled={uploading}
-            onClick={() => inputRef.current?.click()}
-            className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-200 cursor-pointer disabled:opacity-50 transition-colors"
-          >
-            <CameraIcon className="w-3.5 h-3.5" />
-            {uploading ? 'Uploading…' : 'Add photo'}
-          </button>
+          <div className="flex items-center gap-1.5">
+            {downloadZipBtn}
+            <button
+              type="button"
+              disabled={uploading}
+              onClick={() => inputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-200 cursor-pointer disabled:opacity-50 transition-colors"
+            >
+              <CameraIcon className="w-3.5 h-3.5" />
+              {uploading ? 'Uploading…' : 'Add photo'}
+            </button>
+          </div>
         </div>
 
         {loading ? (
@@ -648,15 +702,18 @@ export function PhotoGallery({
         <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
           {title ?? `Target Photos${photos.length > 0 ? ` (${photos.length})` : ''}`}
         </p>
-        <button
-          type="button"
-          disabled={uploading}
-          onClick={() => inputRef.current?.click()}
-          className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-200 cursor-pointer disabled:opacity-50 transition-colors"
-        >
-          <CameraIcon className="w-3.5 h-3.5" />
-          {uploading ? 'Uploading…' : 'Add target photo'}
-        </button>
+        <div className="flex items-center gap-1.5">
+          {downloadZipBtn}
+          <button
+            type="button"
+            disabled={uploading}
+            onClick={() => inputRef.current?.click()}
+            className="inline-flex items-center gap-1.5 text-xs font-medium px-2.5 py-1 rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-50 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-200 cursor-pointer disabled:opacity-50 transition-colors"
+          >
+            <CameraIcon className="w-3.5 h-3.5" />
+            {uploading ? 'Uploading…' : 'Add target photo'}
+          </button>
+        </div>
       </div>
 
       {loading ? (

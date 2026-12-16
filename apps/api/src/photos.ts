@@ -1,6 +1,7 @@
 import { Hono, Context } from 'hono'
 import { jwt } from 'hono/jwt'
 import { HTTPException } from 'hono/http-exception'
+import { zipSync, type Zippable } from 'fflate'
 import { photosRepository, isPhotoEntityType } from './photos-repository'
 import { generatePhotoKeys, getPhotoStorage } from './photo-storage'
 
@@ -55,6 +56,78 @@ photosApp.get('/primaries', async (c) => {
   }
   const summary = await photosRepository.getPrimariesByEntityType(userId, entityType)
   return c.json(summary)
+})
+
+function sanitizeSlug(raw: string): string {
+  return raw
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48)
+}
+
+// GET /photos/download?entityType=range_day&entityId=123
+photosApp.get('/download', async (c) => {
+  const userId = getUserId(c)
+  const entityType = c.req.query('entityType')
+  const entityId = Number(c.req.query('entityId'))
+
+  if (!isPhotoEntityType(entityType)) {
+    return c.json({ error: 'entityType must be one of: weapon, accessory, range_day' }, 400)
+  }
+  if (!Number.isInteger(entityId) || entityId <= 0) {
+    return c.json({ error: 'entityId must be a positive integer' }, 400)
+  }
+
+  const owned = await photosRepository.verifyEntityOwnership(userId, entityType, entityId)
+  if (!owned) return c.json({ error: 'Entity not found' }, 404)
+
+  const rows = await photosRepository.listPhotos(userId, entityType, entityId)
+  if (rows.length === 0) {
+    return c.json({ error: 'No photos found for this item' }, 404)
+  }
+
+  const storage = getPhotoStorage()
+  const files: Zippable = {}
+  const padWidth = Math.max(2, String(rows.length).length)
+  let includedCount = 0
+
+  for (let i = 0; i < rows.length; i++) {
+    const p = rows[i]
+    const bytes = await storage.get(p.storageKey)
+    if (!bytes) continue
+
+    const ext = ALLOWED_MIME_TYPES.get(p.mimeType) ?? 'webp'
+    const seq = String(i + 1).padStart(padWidth, '0')
+    const slug = p.caption ? sanitizeSlug(p.caption) : ''
+    const baseName = slug ? `${seq}_${slug}` : `${seq}_photo-${p.id}`
+    let fileName = `${baseName}.${ext}`
+    let dup = 2
+    while (fileName in files) {
+      fileName = `${baseName}_${dup}.${ext}`
+      dup++
+    }
+    // Store uncompressed (level 0) since WebP/JPEG/PNG are already compressed
+    files[fileName] = [bytes, { level: 0 }]
+    includedCount++
+  }
+
+  if (includedCount === 0) {
+    return c.json({ error: 'Photo files missing from storage' }, 404)
+  }
+
+  const archive = zipSync(files)
+  const prefix = entityType.replace(/_/g, '-')
+  const zipName = `${prefix}-${entityId}-photos.zip`
+
+  return new Response(new Uint8Array(archive), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="${zipName}"`,
+      'Cache-Control': 'no-store',
+    },
+  })
 })
 
 // GET /photos?entityType=weapon&entityId=123
