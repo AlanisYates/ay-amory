@@ -1,6 +1,7 @@
 import { db, ammoTypes, ammoTransactions, ammoLedgerEntries, rangeDaySessions, rangeDayWeapons, rangeDayStrings, weapons, type RangeDayGearPlan } from '@ay-armory/db'
 import { eq, and, gte, lte, sql, inArray, isNotNull } from 'drizzle-orm'
 import { photosRepository } from './photos-repository'
+import { upcCandidates } from './upc'
 
 export type { RangeDayGearPlan }
 export type AmmoType = typeof ammoTypes.$inferSelect
@@ -87,6 +88,8 @@ export type CreateAmmoTypeData = {
   grain?: number | null
   brand?: string | null
   description?: string | null
+  upc?: string | null
+  boxSize?: number | null
 }
 
 export type UpdateAmmoTypeData = {
@@ -95,6 +98,8 @@ export type UpdateAmmoTypeData = {
   grain?: number | null
   brand?: string | null
   description?: string | null
+  upc?: string | null
+  boxSize?: number | null
 }
 
 export type TxEntryInput = {
@@ -147,6 +152,8 @@ export const ammoRepository = {
         grain: data.grain ?? null,
         brand: data.brand ?? null,
         description: data.description ?? null,
+        upc: data.upc ?? null,
+        boxSize: data.boxSize ?? null,
         createdAt: now,
         updatedAt: now,
       })
@@ -164,6 +171,30 @@ export const ammoRepository = {
       .from(ammoTypes)
       .where(and(eq(ammoTypes.id, id), eq(ammoTypes.userId, userId)))
     return type ?? null
+  },
+
+  async getAmmoTypeByUpc(userId: number, upc: string): Promise<AmmoType | null> {
+    const candidates = upcCandidates(upc)
+    const [type] = await db
+      .select()
+      .from(ammoTypes)
+      .where(and(eq(ammoTypes.userId, userId), inArray(ammoTypes.upc, candidates)))
+      .limit(1)
+    return type ?? null
+  },
+
+  async getAmmoTypeBalance(ammoTypeId: number): Promise<number> {
+    const [row] = await db
+      .select({ balance: sql<number>`COALESCE(SUM(${ammoLedgerEntries.quantity}), 0)` })
+      .from(ammoLedgerEntries)
+      .where(
+        and(
+          eq(ammoLedgerEntries.ammoTypeId, ammoTypeId),
+          eq(ammoLedgerEntries.location, 'storage'),
+          eq(ammoLedgerEntries.isBalancing, false),
+        ),
+      )
+    return Number(row?.balance ?? 0)
   },
 
   async updateAmmoType(id: number, userId: number, data: UpdateAmmoTypeData): Promise<AmmoType | null> {

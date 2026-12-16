@@ -1,4 +1,5 @@
-import { pgTable, text, serial, timestamp, integer, boolean, json, index } from 'drizzle-orm/pg-core'
+import { pgTable, text, serial, timestamp, integer, boolean, json, index, uniqueIndex } from 'drizzle-orm/pg-core'
+import { sql } from 'drizzle-orm'
 
 export const users = pgTable('users', {
   id: serial('id').primaryKey(),
@@ -10,17 +11,27 @@ export const users = pgTable('users', {
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 })
 
-export const ammoTypes = pgTable('ammo_types', {
-  id: serial('id').primaryKey(),
-  userId: integer('user_id').notNull().references(() => users.id),
-  name: text('name').notNull(),
-  caliber: text('caliber').notNull(),
-  grain: integer('grain'),
-  brand: text('brand'),
-  description: text('description'),
-  createdAt: timestamp('created_at').defaultNow().notNull(),
-  updatedAt: timestamp('updated_at').defaultNow().notNull(),
-})
+export const ammoTypes = pgTable(
+  'ammo_types',
+  {
+    id: serial('id').primaryKey(),
+    userId: integer('user_id').notNull().references(() => users.id),
+    name: text('name').notNull(),
+    caliber: text('caliber').notNull(),
+    grain: integer('grain'),
+    brand: text('brand'),
+    description: text('description'),
+    upc: text('upc'),
+    boxSize: integer('box_size'),
+    createdAt: timestamp('created_at').defaultNow().notNull(),
+    updatedAt: timestamp('updated_at').defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('ammo_types_user_upc_unique')
+      .on(table.userId, table.upc)
+      .where(sql`${table.upc} IS NOT NULL`),
+  ],
+)
 
 export type RangeDayGearPlan = {
   magazines: {

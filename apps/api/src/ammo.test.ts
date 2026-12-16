@@ -7,6 +7,7 @@ const JWT_SECRET = 'dev-secret'
 type AmmoTypeRow = {
   id: number; userId: number; name: string; caliber: string
   grain: number | null; brand: string | null; description: string | null
+  upc: string | null; boxSize: number | null
   createdAt: Date; updatedAt: Date
 }
 type TransactionRow = {
@@ -31,11 +32,12 @@ const _sessions: SessionRow[] = []
 vi.mock('./ammo-repository', () => ({
   ammoRepository: {
     // Ammo Types
-    createAmmoType: vi.fn(async (data: { userId: number; name: string; caliber: string; grain?: number | null; brand?: string | null; description?: string | null }) => {
+    createAmmoType: vi.fn(async (data: { userId: number; name: string; caliber: string; grain?: number | null; brand?: string | null; description?: string | null; upc?: string | null; boxSize?: number | null }) => {
       const now = new Date()
       const row: AmmoTypeRow = {
         id: _ammoTypes.length + 1, userId: data.userId, name: data.name, caliber: data.caliber,
         grain: data.grain ?? null, brand: data.brand ?? null, description: data.description ?? null,
+        upc: data.upc ?? null, boxSize: data.boxSize ?? null,
         createdAt: now, updatedAt: now,
       }
       _ammoTypes.push(row)
@@ -48,6 +50,16 @@ vi.mock('./ammo-repository', () => ({
 
     getAmmoType: vi.fn(async (id: number, userId: number) =>
       _ammoTypes.find(t => t.id === id && t.userId === userId) ?? null
+    ),
+
+    getAmmoTypeByUpc: vi.fn(async (userId: number, upc: string) =>
+      _ammoTypes.find(t => t.userId === userId && t.upc === upc) ?? null
+    ),
+
+    getAmmoTypeBalance: vi.fn(async (ammoTypeId: number) =>
+      _entries
+        .filter(e => e.ammoTypeId === ammoTypeId && e.location === 'storage' && !e.isBalancing)
+        .reduce((sum, e) => sum + e.quantity, 0)
     ),
 
     updateAmmoType: vi.fn(async (id: number, userId: number, data: Partial<AmmoTypeRow>) => {

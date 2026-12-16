@@ -57,6 +57,51 @@ export function ToolsHub({ onOpenPpr, onOpenBackup }: ToolsHubProps) {
           </div>
         </a>
 
+        {/* Barcode / UPC Lab */}
+        <a
+          href="/barcode-lab"
+          className="group rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-5 shadow-sm hover:border-emerald-500/70 dark:hover:border-emerald-500/60 transition flex flex-col justify-between gap-4"
+        >
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                <svg
+                  className="w-5 h-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M3 7V5a2 2 0 0 1 2-2h2" />
+                  <path d="M17 3h2a2 2 0 0 1 2 2v2" />
+                  <path d="M21 17v2a2 2 0 0 1-2 2h-2" />
+                  <path d="M7 21H5a2 2 0 0 1-2-2v-2" />
+                  <path d="M8 7v10" />
+                  <path d="M12 7v10" />
+                  <path d="M16 7v10" />
+                </svg>
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                New
+              </span>
+            </div>
+            <div>
+              <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                Barcode / UPC Lab
+              </h3>
+              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
+                Scan ammo box barcodes with your camera for instant +1 Box bulk restocking, public
+                UPC lookup suggestions, and one-tap linking to your ammo catalog.
+              </p>
+            </div>
+          </div>
+          <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+            Open Barcode Lab <span className="transition-transform group-hover:translate-x-0.5">→</span>
+          </div>
+        </a>
+
         {/* PPR Quick Calculator */}
         <button
           type="button"

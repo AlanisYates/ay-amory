@@ -61,6 +61,15 @@ export async function ensureSchema(): Promise<void> {
   // Optional firearm brand/manufacturer on weapons (additive).
   await db.execute(sql.raw(`ALTER TABLE weapons ADD COLUMN IF NOT EXISTS brand TEXT`))
 
+  // Optional barcode UPC & box size on ammo_types (additive).
+  await db.execute(sql.raw(`ALTER TABLE ammo_types ADD COLUMN IF NOT EXISTS upc TEXT`))
+  await db.execute(sql.raw(`ALTER TABLE ammo_types ADD COLUMN IF NOT EXISTS box_size INTEGER`))
+  await db.execute(
+    sql.raw(
+      `CREATE UNIQUE INDEX IF NOT EXISTS ammo_types_user_upc_unique ON ammo_types (user_id, upc) WHERE upc IS NOT NULL`,
+    ),
+  )
+
   // Tiered weapon maintenance schedules & logs (additive; legacy cleaning columns/table stay intact).
   await db.execute(
     sql.raw(`CREATE TABLE IF NOT EXISTS "weapon_maintenance_schedules" (

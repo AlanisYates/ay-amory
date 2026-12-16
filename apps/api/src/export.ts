@@ -231,12 +231,24 @@ async function importBackupPayload(userId: number, data: any, mode: 'merge' | 'r
   const existingAmmoTypes = await db.select().from(ammoTypes).where(eq(ammoTypes.userId, userId))
   const ammoKey = (a: any) => `${a.name}::${a.caliber}::${a.brand ?? ''}::${a.grain ?? ''}`
   const existingAmmoMap = new Map(existingAmmoTypes.map(a => [ammoKey(a), a.id]))
+  const usedUpcs = new Set(
+    existingAmmoTypes
+      .map(a => (typeof a.upc === 'string' && a.upc.trim() ? a.upc.trim() : null))
+      .filter((u): u is string => u != null),
+  )
   for (const a of ammoTypesIn) {
     const key = ammoKey(a)
     if (mode === 'merge' && existingAmmoMap.has(key)) {
       ammoTypeIdMap.set(a.id, existingAmmoMap.get(key)!)
       continue
     }
+    const rawUpc = typeof a.upc === 'string' ? a.upc.trim().replace(/[\s-]+/g, '') : ''
+    const safeUpc = rawUpc && !usedUpcs.has(rawUpc) ? rawUpc : null
+    if (safeUpc) usedUpcs.add(safeUpc)
+    const rawBoxSize = a.boxSize != null ? Math.floor(Number(a.boxSize)) : null
+    const safeBoxSize =
+      rawBoxSize != null && Number.isFinite(rawBoxSize) && rawBoxSize >= 1 ? rawBoxSize : null
+
     const [created] = await db.insert(ammoTypes).values({
       userId,
       name: a.name,
@@ -244,6 +256,8 @@ async function importBackupPayload(userId: number, data: any, mode: 'merge' | 'r
       grain: a.grain ?? null,
       brand: a.brand ?? null,
       description: a.description ?? null,
+      upc: safeUpc,
+      boxSize: safeBoxSize,
       createdAt: a.createdAt ? new Date(a.createdAt) : new Date(),
       updatedAt: new Date(),
     }).returning()
