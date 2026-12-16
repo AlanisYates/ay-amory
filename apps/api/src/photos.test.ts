@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { unzipSync } from 'fflate'
 import { sign } from 'hono/jwt'
 import { setPhotoStorage, type PhotoStorage } from './photo-storage'
 
@@ -306,5 +307,48 @@ describe('Photos API routes', () => {
     expect(remaining).toHaveLength(1)
     expect(remaining[0].id).toBe(p1.id)
     expect(remaining[0].isPrimary).toBe(true)
+  })
+
+  it('downloads all full-res photos for an entity as an ordered .zip archive', async () => {
+    await photosApp.request('/', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+      body: buildUploadForm('range_day', 30, 'Baseline Target'),
+    })
+    await photosApp.request('/', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+      body: buildUploadForm('range_day', 30, 'String 1 (7 yd)'),
+    })
+
+    const res = await photosApp.request('/download?entityType=range_day&entityId=30', {
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+    })
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-type')).toBe('application/zip')
+    expect(res.headers.get('content-disposition')).toContain('range-day-30-photos.zip')
+
+    const entries = unzipSync(new Uint8Array(await res.arrayBuffer()))
+    const names = Object.keys(entries).sort()
+    expect(names).toEqual(['01_baseline-target.webp', '02_string-1-7-yd.webp'])
+    expect(entries['01_baseline-target.webp'].byteLength).toBeGreaterThan(0)
+
+    // Other user cannot download user 1's photos
+    const otherRes = await photosApp.request('/download?entityType=range_day&entityId=30', {
+      headers: { Authorization: `Bearer ${tokenUser2}` },
+    })
+    expect(otherRes.status).toBe(404)
+
+    // Empty entity returns 404
+    const emptyRes = await photosApp.request('/download?entityType=weapon&entityId=10', {
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+    })
+    expect(emptyRes.status).toBe(404)
+
+    // Invalid params return 400
+    const badRes = await photosApp.request('/download?entityType=bogus&entityId=30', {
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+    })
+    expect(badRes.status).toBe(400)
   })
 })
