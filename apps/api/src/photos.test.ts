@@ -351,4 +351,49 @@ describe('Photos API routes', () => {
     })
     expect(badRes.status).toBe(400)
   })
+
+  it('filters /download zip by photoIds and custom label for per-target archives', async () => {
+    const r1 = await photosApp.request('/', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+      body: buildUploadForm('range_day', 30, 'Target 1 · Baseline'),
+    })
+    const p1 = (await r1.json()) as { id: number }
+
+    const r2 = await photosApp.request('/', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+      body: buildUploadForm('range_day', 30, 'Target 2 · Baseline'),
+    })
+    const p2 = (await r2.json()) as { id: number }
+
+    const r3 = await photosApp.request('/', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${tokenUser1}` },
+      body: buildUploadForm('range_day', 30, 'Target 2 · Sig P365 (10 rds)'),
+    })
+    const p3 = (await r3.json()) as { id: number }
+
+    const res = await photosApp.request(
+      `/download?entityType=range_day&entityId=30&photoIds=${p2.id},${p3.id}&label=target-2`,
+      { headers: { Authorization: `Bearer ${tokenUser1}` } },
+    )
+    expect(res.status).toBe(200)
+    expect(res.headers.get('content-disposition')).toContain('range-day-30-target-2-photos.zip')
+
+    const entries = unzipSync(new Uint8Array(await res.arrayBuffer()))
+    const names = Object.keys(entries).sort()
+    expect(names).toEqual([
+      '01_target-2-baseline.webp',
+      '02_target-2-sig-p365-10-rds.webp',
+    ])
+    expect(p1.id).toBeGreaterThan(0)
+
+    // Invalid photoIds returns 400
+    const badIds = await photosApp.request(
+      '/download?entityType=range_day&entityId=30&photoIds=abc,-1',
+      { headers: { Authorization: `Bearer ${tokenUser1}` } },
+    )
+    expect(badIds.status).toBe(400)
+  })
 })

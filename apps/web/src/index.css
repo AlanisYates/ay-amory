@@ -196,7 +196,15 @@ select:not([multiple]) {
   to { stroke-dashoffset: 44; }
 }
 .range-ring-run {
-  animation: range-ring-drain 3s linear forwards;
+  animation: range-ring-drain 4s linear forwards;
+}
+@keyframes range-undo-drain {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+.range-undo-bar {
+  transform-origin: left;
+  animation: range-undo-drain 4s linear forwards;
 }
 @media (prefers-reduced-motion: reduce) {
   .range-deck-track {
