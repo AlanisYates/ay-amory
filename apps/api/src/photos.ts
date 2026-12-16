@@ -66,11 +66,13 @@ function sanitizeSlug(raw: string): string {
     .slice(0, 48)
 }
 
-// GET /photos/download?entityType=range_day&entityId=123
+// GET /photos/download?entityType=range_day&entityId=123[&photoIds=1,2,3][&label=target-2]
 photosApp.get('/download', async (c) => {
   const userId = getUserId(c)
   const entityType = c.req.query('entityType')
   const entityId = Number(c.req.query('entityId'))
+  const photoIdsParam = c.req.query('photoIds')
+  const labelParam = c.req.query('label')
 
   if (!isPhotoEntityType(entityType)) {
     return c.json({ error: 'entityType must be one of: weapon, accessory, range_day' }, 400)
@@ -79,10 +81,23 @@ photosApp.get('/download', async (c) => {
     return c.json({ error: 'entityId must be a positive integer' }, 400)
   }
 
+  let requestedIds: Set<number> | null = null
+  if (photoIdsParam !== undefined && photoIdsParam.trim() !== '') {
+    const parsed = photoIdsParam
+      .split(',')
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0)
+    if (parsed.length === 0) {
+      return c.json({ error: 'photoIds must be a comma-separated list of positive integers' }, 400)
+    }
+    requestedIds = new Set(parsed)
+  }
+
   const owned = await photosRepository.verifyEntityOwnership(userId, entityType, entityId)
   if (!owned) return c.json({ error: 'Entity not found' }, 404)
 
-  const rows = await photosRepository.listPhotos(userId, entityType, entityId)
+  const allRows = await photosRepository.listPhotos(userId, entityType, entityId)
+  const rows = requestedIds ? allRows.filter((r) => requestedIds.has(r.id)) : allRows
   if (rows.length === 0) {
     return c.json({ error: 'No photos found for this item' }, 404)
   }
@@ -118,7 +133,10 @@ photosApp.get('/download', async (c) => {
 
   const archive = zipSync(files)
   const prefix = entityType.replace(/_/g, '-')
-  const zipName = `${prefix}-${entityId}-photos.zip`
+  const labelSlug = labelParam ? sanitizeSlug(labelParam) : ''
+  const zipName = labelSlug
+    ? `${prefix}-${entityId}-${labelSlug}-photos.zip`
+    : `${prefix}-${entityId}-photos.zip`
 
   return new Response(new Uint8Array(archive), {
     status: 200,

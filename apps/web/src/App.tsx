@@ -3,7 +3,8 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { OnboardingHomeCard, OnboardingWizard, isOnboardingDismissed, dismissOnboarding, type OnboardingStep } from './components/OnboardingWizard'
 import { ToolsHub } from './components/ToolsHub'
 import { AuthImage, evictPhotoCache } from './components/AuthImage'
-import { PhotoGallery, fetchPrimaryPhotos, uploadCompressedPhoto, type PrimaryPhotoMap } from './components/PhotoGallery'
+import { PhotoGallery, fetchPrimaryPhotos, uploadCompressedPhoto, type PhotoItem, type PrimaryPhotoMap } from './components/PhotoGallery'
+import { formatBaselineCaption, formatTargetStringCaption, getNextBaselineTargetNumber, parseTargetCaption } from './lib/targetGrouping'
 
 type ConfirmOptions = {
   title: string
@@ -2725,7 +2726,7 @@ type RecentShotConfirm = {
   undone?: boolean
 }
 
-function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction, typeForId, lastLoad, onSetLastLoad, accentColor, deckPosition, recentShot, onUndoShot, onDismissShot, primaryPhotoId, onSnapTarget, snappingTarget }: {
+function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction, typeForId, lastLoad, onSetLastLoad, accentColor, deckPosition, recentShot, onUndoShot, onDismissShot, primaryPhotoId, onSnapTarget, snappingTarget, activeTarget = 1, lastShotPhotoTarget = null }: {
   weapon: Weapon
   bag: BagItem[]
   ammoTypes: AmmoType[]
@@ -2741,8 +2742,10 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
   onUndoShot?: (stringId: number) => Promise<void>
   onDismissShot?: () => void
   primaryPhotoId?: number | null
-  onSnapTarget?: (caption: string) => void
+  onSnapTarget?: (caption: string, stringId?: number) => void
   snappingTarget?: boolean
+  activeTarget?: number
+  lastShotPhotoTarget?: number | null
 }) {
   const [ammoTypeId, setAmmoTypeId] = useState<number>(bag[0]?.ammoTypeId ?? 0)
   const [rounds, setRounds] = useState(0)
@@ -2804,10 +2807,15 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
 
   const loaded = gunLoaded.filter(g => g.weaponId === weapon.id)
   useEffect(() => {
-    if (stage === 'shoot' && loaded.length === 0 && !holdingShotConfirm) {
+    if (stage === 'shoot' && loaded.length === 0) {
       setStage('load')
     }
-  }, [loaded, stage, holdingShotConfirm])
+  }, [loaded, stage])
+  useEffect(() => {
+    if (stage === 'load' && loaded.length > 0 && recentShot?.undone) {
+      setStage('shoot')
+    }
+  }, [loaded, stage, recentShot?.undone])
   const availableMatch = bag.filter(b => {
     const t = typeForId(b.ammoTypeId)
     return !!t && t.caliber === weapon.caliber && b.inBag > 0
@@ -3015,16 +3023,80 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
           </div>
         )}
       </div>
-      {/* Persistent round-in-progress status (only while rounds remain loaded — shot confirmation now lives inline on the Shoot button) */}
+      {/* Persistent round status: amber when loaded, 4s green Undo toast right after Shoot All, calm Last String receipt with photo status afterward */}
       {loadIsPending ? (
-        <div role="status" className="mt-3 flex items-center justify-center gap-2 rounded-lg bg-amber-50 border border-amber-300 px-3 py-2.5 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:border-amber-700 dark:text-amber-200">
-          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
-          <span>Round in progress — {remainingTotal} loaded{lastLoadAt ? ` · ${relativeTime(lastLoadAt)}` : ''}{!lastShot ? ' · nothing shot yet' : ` · last shot ${relativeTime(lastShot.occurredAt)}`}</span>
+        <div role="status" className="mt-3 flex items-center justify-between gap-2 flex-wrap rounded-lg bg-amber-50 border border-amber-300 px-3 py-2.5 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:border-amber-700 dark:text-amber-200">
+          <span className="inline-flex items-center gap-2">
+            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
+            <span>Round in progress — {remainingTotal} loaded{lastLoadAt ? ` · ${relativeTime(lastLoadAt)}` : ''}{!lastShot ? ' · nothing shot yet' : ` · last shot ${relativeTime(lastShot.occurredAt)}`}</span>
+          </span>
+          <span className="text-[11px] font-semibold opacity-75">Target {activeTarget}</span>
         </div>
       ) : remainingTotal > 0 && lastShot ? (
-        <div role="status" className="mt-3 flex items-center justify-center gap-2 rounded-lg bg-amber-50/70 border border-amber-200 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:border-amber-800 dark:text-amber-200">
-          <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
-          <span>{remainingTotal} RDS still loaded · last shot {relativeTime(lastShot.occurredAt)}</span>
+        <div role="status" className="mt-3 flex items-center justify-between gap-2 flex-wrap rounded-lg bg-amber-50/70 border border-amber-200 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:border-amber-800 dark:text-amber-200">
+          <span className="inline-flex items-center gap-2">
+            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
+            <span>{remainingTotal} RDS still loaded · last shot {relativeTime(lastShot.occurredAt)}</span>
+          </span>
+          <span className="text-[11px] font-semibold opacity-75">Target {activeTarget}</span>
+        </div>
+      ) : holdingShotConfirm && recentShot ? (
+        <div
+          role="status"
+          aria-live="polite"
+          className="relative overflow-hidden mt-3 flex items-center justify-between gap-2 rounded-lg bg-green-600 text-white px-3 py-2.5 pb-3 text-sm font-bold"
+        >
+          <button
+            type="button"
+            onClick={() => onDismissShot?.()}
+            className="inline-flex items-center gap-2 cursor-pointer focus:outline-none text-left"
+            title="Dismiss confirmation"
+          >
+            <span>✓ Shot {recentShot.rounds.toLocaleString()} RDS</span>
+            <span className="text-xs font-medium opacity-85">· just now</span>
+          </button>
+          {recentShot.stringId != null && onUndoShot && (
+            <button
+              type="button"
+              onClick={handleUndo}
+              disabled={undoing}
+              className="px-2.5 py-1 rounded-md border border-white/40 bg-black/20 hover:bg-black/35 text-xs font-bold text-white cursor-pointer disabled:opacity-50 transition-colors shrink-0"
+            >
+              {undoing ? 'Undoing…' : 'Undo'}
+            </button>
+          )}
+          <div key={recentShot.nonce} className="absolute inset-x-0 bottom-0 h-[3px] bg-white/80 range-undo-bar" />
+        </div>
+      ) : lastShot ? (
+        <div
+          role="status"
+          className="mt-3 flex items-center justify-between gap-2 flex-wrap rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/80 px-3 py-2 text-xs text-neutral-700 dark:text-neutral-200"
+        >
+          <span className="inline-flex items-center gap-2 min-w-0">
+            <span className="w-2 h-2 rounded-full bg-green-500 shrink-0" aria-hidden="true" />
+            <span className="truncate">
+              Last string logged: <strong className="font-semibold text-neutral-900 dark:text-neutral-100">{lastShot.rounds} RDS</strong>
+              <span className="text-neutral-500 dark:text-neutral-400"> · {relativeTime(lastShot.occurredAt)}</span>
+            </span>
+          </span>
+          {lastShotPhotoTarget != null ? (
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-green-500/15 text-green-700 dark:text-green-300 border border-green-500/35 shrink-0">
+              ✓ Photo saved (T{lastShotPhotoTarget})
+            </span>
+          ) : onSnapTarget ? (
+            <button
+              type="button"
+              disabled={isBusy || snappingTarget}
+              onClick={() => onSnapTarget(formatTargetStringCaption(activeTarget, weapon.name, lastShot.rounds), lastShot.id)}
+              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/40 cursor-pointer disabled:opacity-50 transition-colors shrink-0"
+            >
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                <circle cx="12" cy="13" r="3" />
+              </svg>
+              <span>{snappingTarget ? 'Snapping…' : `No photo yet · Snap T${activeTarget}`}</span>
+            </button>
+          ) : null}
         </div>
       ) : null}
       <div className="mt-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 p-3">
@@ -3196,7 +3268,7 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
           {error && <p className="text-red-500 text-xs mt-2">{error}</p>}
 
           {!showLoadAdjuster && hasQuickRepeat && lastLoad ? (
-            <div className={`mt-4 ${onSnapTarget && lastShot ? 'grid grid-cols-[1fr_56px] gap-2' : ''}`}>
+            <div className={`mt-4 ${onSnapTarget && lastShot ? 'grid grid-cols-[1fr_auto] gap-2' : ''}`}>
               <button
                 type="button"
                 onClick={repeatLastLoad}
@@ -3218,19 +3290,26 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
               {onSnapTarget && lastShot && (
                 <button
                   type="button"
-                  onClick={() => onSnapTarget(`${weapon.name} · ${lastShot.rounds} rds`)}
+                  onClick={() => onSnapTarget(formatTargetStringCaption(activeTarget, weapon.name, lastShot.rounds), lastShot.id)}
                   disabled={isBusy || snappingTarget}
-                  aria-label="Snap target photo"
-                  title="Snap target photo"
-                  className="min-h-[54px] bg-neutral-900 hover:bg-neutral-800 dark:bg-white dark:hover:bg-neutral-200 text-white dark:text-neutral-900 rounded-xl active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center"
+                  aria-label={`Snap photo for Target ${activeTarget}`}
+                  title={`Snap photo for Target ${activeTarget}`}
+                  className={`min-h-[54px] px-3.5 rounded-xl text-xs font-bold active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shrink-0 ${
+                    lastShotPhotoTarget != null
+                      ? 'bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-200 border border-neutral-300 dark:border-neutral-600'
+                      : 'bg-neutral-900 hover:bg-neutral-800 dark:bg-white dark:hover:bg-neutral-200 text-white dark:text-neutral-900'
+                  }`}
                 >
                   {snappingTarget ? (
                     spinnerIcon
                   ) : (
-                    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                      <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-                      <circle cx="12" cy="13" r="3" />
-                    </svg>
+                    <>
+                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                        <circle cx="12" cy="13" r="3" />
+                      </svg>
+                      <span>{lastShotPhotoTarget != null ? `T${activeTarget} +` : `T${activeTarget}`}</span>
+                    </>
                   )}
                 </button>
               )}
@@ -3369,7 +3448,7 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
               </div>
             </div>
           )}
-          {!showPartial && (
+          {!showPartial && remainingTotal > 0 && (
             <button type="button" onClick={endRound} disabled={isBusy}
               className="w-full mt-3 py-3 border border-neutral-300 dark:border-neutral-600 rounded-xl text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">End Round — return {remainingTotal} to bag</button>
           )}
@@ -3738,8 +3817,23 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
   const [isDraggingDeck, setIsDraggingDeck] = useState(false)
   const [weaponPhotos, setWeaponPhotos] = useState<PrimaryPhotoMap>({})
   const [targetPhotosKey, setTargetPhotosKey] = useState(0)
+  const [sessionPhotos, setSessionPhotos] = useState<PhotoItem[]>([])
   const [snappingTarget, setSnappingTarget] = useState(false)
+  const [snappingBaseline, setSnappingBaseline] = useState(false)
+  const [snappedTargetByStringId, setSnappedTargetByStringId] = useState<Record<number, number>>({})
+  const activeTargetKey = `ay-armory-active-target:${initialSession.id}`
+  const [activeTarget, setActiveTarget] = useState<number>(() => {
+    try {
+      const raw = Number(localStorage.getItem(activeTargetKey))
+      return Number.isInteger(raw) && raw > 0 ? raw : 1
+    } catch { return 1 }
+  })
+  useEffect(() => {
+    try { localStorage.setItem(activeTargetKey, String(activeTarget)) } catch { /* ignore */ }
+  }, [activeTargetKey, activeTarget])
   const snapCaptionRef = useRef<string>('')
+  const snapPendingBaselineTargetRef = useRef<number | null>(null)
+  const snapPendingStringIdRef = useRef<number | null>(null)
   const snapInputRef = useRef<HTMLInputElement | null>(null)
 
   useEffect(() => {
@@ -3750,24 +3844,45 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
     return () => { cancelled = true }
   }, [])
 
-  const triggerSnapTarget = (caption: string) => {
+  const triggerSnapTarget = (caption: string, stringId?: number) => {
     snapCaptionRef.current = caption
+    snapPendingBaselineTargetRef.current = null
+    snapPendingStringIdRef.current = stringId ?? null
+    snapInputRef.current?.click()
+  }
+
+  const triggerNewTargetBaseline = () => {
+    const nextTarget = getNextBaselineTargetNumber(sessionPhotos)
+    snapCaptionRef.current = formatBaselineCaption(nextTarget)
+    snapPendingBaselineTargetRef.current = nextTarget
+    snapPendingStringIdRef.current = null
     snapInputRef.current?.click()
   }
 
   const handleSnapFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0]
     if (!file) return
-    setSnappingTarget(true)
+    const pendingBaselineTarget = snapPendingBaselineTargetRef.current
+    const pendingStringId = snapPendingStringIdRef.current
+    if (pendingBaselineTarget != null) setSnappingBaseline(true)
+    else setSnappingTarget(true)
     try {
       await uploadCompressedPhoto('range_day', session.id, file, {
         caption: snapCaptionRef.current || undefined,
       })
+      if (pendingBaselineTarget != null) {
+        setActiveTarget(pendingBaselineTarget)
+      } else if (pendingStringId != null) {
+        setSnappedTargetByStringId(prev => ({ ...prev, [pendingStringId]: activeTarget }))
+      }
       setTargetPhotosKey(k => k + 1)
     } catch {
       // Errors surface silently or can retry from strip
     } finally {
       setSnappingTarget(false)
+      setSnappingBaseline(false)
+      snapPendingBaselineTargetRef.current = null
+      snapPendingStringIdRef.current = null
       if (snapInputRef.current) snapInputRef.current.value = ''
     }
   }
@@ -3889,7 +4004,7 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
           delete next[weaponId]
           return next
         })
-      }, 3000)
+      }, 4000)
     } else if (action === 'load') {
       dismissRecentShot(weaponId)
     }
@@ -3990,6 +4105,7 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
       }
     } catch { /* summary shows today-only without lifetime */ }
     try { localStorage.removeItem(lastLoadKey) } catch { /* ignore */ }
+    try { localStorage.removeItem(activeTargetKey) } catch { /* ignore */ }
     setShowEndModal(false)
     setCompleteData({ endedAt, totals })
   }
@@ -4228,9 +4344,29 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
                         const isOut = loadedForW === 0 && !hasBagForCaliber && !(recentShot && !recentShot.undone)
                         const wStrings = strings.filter(s => s.weaponId === w.id)
                         const wFired = wStrings.reduce((s, x) => s + x.rounds, 0)
-                        const wLastShotAt = wStrings.length
-                          ? wStrings.reduce((a, b) => (new Date(a.occurredAt) > new Date(b.occurredAt) ? a : b)).occurredAt
+                        const wLastShot = wStrings.length
+                          ? wStrings.reduce((a, b) => (new Date(a.occurredAt) > new Date(b.occurredAt) ? a : b))
                           : null
+                        const wLastShotAt = wLastShot?.occurredAt ?? null
+                        let lastShotPhotoTarget: number | null = null
+                        if (wLastShot) {
+                          if (snappedTargetByStringId[wLastShot.id] != null) {
+                            lastShotPhotoTarget = snappedTargetByStringId[wLastShot.id]
+                          } else {
+                            const shotMs = new Date(wLastShot.occurredAt).getTime()
+                            const matchedPhoto = [...sessionPhotos]
+                              .reverse()
+                              .find((p) => {
+                                const parsed = parseTargetCaption(p.caption)
+                                if (parsed.isBaseline) return false
+                                const photoMs = new Date(p.createdAt).getTime()
+                                return Number.isFinite(photoMs) && photoMs >= shotMs - 2000
+                              })
+                            if (matchedPhoto) {
+                              lastShotPhotoTarget = parseTargetCaption(matchedPhoto.caption).targetNum ?? activeTarget
+                            }
+                          }
+                        }
                         const nextWithAmmo = nextWithAmmoFor(idx)
                         return (
                           <div key={w.id} className="w-full shrink-0" aria-hidden={!isActive}>
@@ -4264,6 +4400,8 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
                                 primaryPhotoId={weaponPhotos[w.id]?.photoId ?? null}
                                 onSnapTarget={triggerSnapTarget}
                                 snappingTarget={snappingTarget}
+                                activeTarget={activeTarget}
+                                lastShotPhotoTarget={lastShotPhotoTarget}
                               />
                             )}
                           </div>
@@ -4286,6 +4424,11 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
                     entityId={session.id}
                     variant="strip"
                     refreshKey={targetPhotosKey}
+                    onChanged={setSessionPhotos}
+                    activeTarget={activeTarget}
+                    onSelectTarget={setActiveTarget}
+                    onNewTargetBaseline={triggerNewTargetBaseline}
+                    snappingBaseline={snappingBaseline}
                   />
 
                   {/* Deck 3: Compact status dock for 1-tap switching & at-a-glance gun status */}
@@ -9132,6 +9275,7 @@ function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: 
           entityType="range_day"
           entityId={sessionId}
           variant="grid"
+          groupTargets
           confirmDelete={() => confirmDialog({
             title: 'Delete target photo?',
             message: 'This target photo will be permanently removed.',

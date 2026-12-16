@@ -8,6 +8,7 @@ import {
   type DiffMode,
   type NormalizedROI,
 } from '../lib/targetDiff'
+import { parseRoundsFromCaption } from '../lib/targetGrouping'
 
 const STRING_COLORS = [
   { name: 'Cyan', hex: '#06b6d4', bg: 'bg-cyan-500/15', text: 'text-cyan-400', border: 'border-cyan-500/40' },
@@ -89,6 +90,7 @@ export default function TargetLab() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const fileInputRef = useRef<HTMLInputElement | null>(null)
   const batchInputRef = useRef<HTMLInputElement | null>(null)
+  const preloadedRef = useRef(false)
 
   useEffect(() => {
     let mounted = true
@@ -195,6 +197,92 @@ export default function TargetLab() {
     },
     [],
   )
+
+  // Auto-load a target sequence when opened from Range Day Detail (?rangeDayId=...&photoIds=...)
+  useEffect(() => {
+    if (cvStatus !== 'ready' || preloadedRef.current) return
+    const params = new URLSearchParams(window.location.search)
+    const rawIds = params.get('photoIds')
+    if (!rawIds) return
+
+    const photoIds = rawIds
+      .split(',')
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && n > 0)
+    if (photoIds.length === 0) return
+
+    preloadedRef.current = true
+    const rangeDayId = Number(params.get('rangeDayId'))
+    const targetLabel = params.get('label') || 'Range Day Target'
+    const token = localStorage.getItem('ay-armory-token')
+    const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {}
+
+    let cancelled = false
+    void (async () => {
+      try {
+        setBusyMessage(`Loading ${targetLabel} (${photoIds.length} photos)…`)
+        const captionById = new Map<number, string | null>()
+        if (Number.isInteger(rangeDayId) && rangeDayId > 0) {
+          const metaRes = await fetch(`/photos?entityType=range_day&entityId=${rangeDayId}`, { headers })
+          if (metaRes.ok) {
+            const metaRows = (await metaRes.json()) as Array<{ id: number; caption: string | null }>
+            for (const row of metaRows) captionById.set(row.id, row.caption)
+          }
+        }
+
+        let curBase: typeof baseline = null
+        let curStrings: StringCapture[] = []
+
+        for (let i = 0; i < photoIds.length; i++) {
+          if (cancelled) return
+          const id = photoIds[i]
+          const caption = captionById.get(id) ?? null
+          const label = caption || `${targetLabel} #${i + 1}`
+          setBusyMessage(`Downloading ${label} (${i + 1}/${photoIds.length})…`)
+          const res = await fetch(`/photos/${id}`, { headers })
+          if (!res.ok) continue
+          const blob = await res.blob()
+          const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' })
+          const canvas = document.createElement('canvas')
+          canvas.width = bitmap.width
+          canvas.height = bitmap.height
+          const ctx = canvas.getContext('2d')!
+          ctx.drawImage(bitmap, 0, 0)
+          bitmap.close()
+          const rawImg = ctx.getImageData(0, 0, canvas.width, canvas.height)
+
+          const expectedRds = curBase ? parseRoundsFromCaption(caption) : null
+          const out = await processSingleImage(
+            rawImg,
+            label,
+            curBase,
+            curStrings,
+            sensitivity,
+            diffMode,
+            expectedRds,
+            rois,
+            edgeGuardPx,
+          )
+          if (cancelled) return
+          curBase = out.nextBaseline
+          curStrings = out.nextStrings
+          setBaseline(curBase)
+          setStrings(curStrings)
+          setSelectedFilter(curStrings.length > 0 ? 'all' : 'baseline')
+        }
+      } catch (err) {
+        if (!cancelled) {
+          alert(`Failed to load target sequence: ${err instanceof Error ? err.message : String(err)}`)
+        }
+      } finally {
+        if (!cancelled) setBusyMessage(null)
+      }
+    })()
+
+    return () => {
+      cancelled = true
+    }
+  }, [cvStatus, processSingleImage])
 
   const handleFilesSelected = async (files: FileList | null) => {
     if (!files || files.length === 0 || cvStatus !== 'ready') return
