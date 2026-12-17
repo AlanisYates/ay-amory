@@ -102,6 +102,42 @@ export const rangeDayStrings = pgTable('range_day_strings', {
   note: text('note'),
 })
 
+export type DocumentEntityType = 'weapon' | 'accessory' | 'user'
+export type DocumentCategory =
+  | 'tax_stamp'
+  | 'receipt'
+  | 'ffl_transfer'
+  | 'trust'
+  | 'transport_5320'
+  | 'permit'
+  | 'eft_fingerprints'
+  | 'passport_photo'
+  | 'warranty'
+  | 'manual'
+  | 'other'
+
+export const documents = pgTable('documents', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  entityType: text('entity_type').notNull(), // 'weapon' | 'accessory' | 'user'
+  entityId: integer('entity_id').notNull(),
+  category: text('category').notNull(),
+  title: text('title').notNull(),
+  originalFilename: text('original_filename').notNull(),
+  storageKey: text('storage_key').notNull(),
+  mimeType: text('mime_type').notNull(),
+  sizeBytes: integer('size_bytes').notNull(),
+  sha256: text('sha256').notNull(),
+  documentDate: timestamp('document_date'),
+  expiresAt: timestamp('expires_at'),
+  showInRangeWallet: boolean('show_in_range_wallet').default(false).notNull(),
+  notes: text('notes'),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (table) => [
+  index('documents_user_entity_idx').on(table.userId, table.entityType, table.entityId),
+])
+
 export const weapons = pgTable('weapons', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').notNull().references(() => users.id),
@@ -114,6 +150,26 @@ export const weapons = pgTable('weapons', {
   cleaningIntervalRounds: integer('cleaning_interval_rounds'),
   cleaningIntervalDays: integer('cleaning_interval_days'),
   initialRounds: integer('initial_rounds').default(0).notNull(),
+  // Purchase / FFL
+  purchasedAt: timestamp('purchased_at'),
+  vendor: text('vendor'),
+  purchasePriceCents: integer('purchase_price_cents'),
+  fflName: text('ffl_name'),
+  fflTransferFeeCents: integer('ffl_transfer_fee_cents'),
+  orderNumber: text('order_number'),
+  // NFA
+  isNfa: boolean('is_nfa').default(false).notNull(),
+  nfaStatus: text('nfa_status'), // pending | approved
+  nfaType: text('nfa_type'), // sbr | suppressor | sbs | aow | dd | mg
+  nfaFormType: text('nfa_form_type'), // form_1 | form_4 | form_5
+  nfaControlNumber: text('nfa_control_number'),
+  nfaSubmittedAt: timestamp('nfa_submitted_at'),
+  nfaApprovedAt: timestamp('nfa_approved_at'),
+  nfaRegistrationType: text('nfa_registration_type'), // individual | trust
+  nfaTrustDocumentId: integer('nfa_trust_document_id').references(() => documents.id, { onDelete: 'set null' }),
+  nfaEngravingText: text('nfa_engraving_text'),
+  nfaBarrelLength: text('nfa_barrel_length'),
+  nfaOverallLength: text('nfa_overall_length'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 })
@@ -182,6 +238,26 @@ export const weaponAccessories = pgTable('weapon_accessories', {
   serialNumber: text('serial_number'),
   batteryType: text('battery_type'),
   notes: text('notes'),
+  // Purchase / FFL
+  purchasedAt: timestamp('purchased_at'),
+  vendor: text('vendor'),
+  purchasePriceCents: integer('purchase_price_cents'),
+  fflName: text('ffl_name'),
+  fflTransferFeeCents: integer('ffl_transfer_fee_cents'),
+  orderNumber: text('order_number'),
+  // NFA
+  isNfa: boolean('is_nfa').default(false).notNull(),
+  nfaStatus: text('nfa_status'), // pending | approved
+  nfaType: text('nfa_type'), // sbr | suppressor | sbs | aow | dd | mg
+  nfaFormType: text('nfa_form_type'), // form_1 | form_4 | form_5
+  nfaControlNumber: text('nfa_control_number'),
+  nfaSubmittedAt: timestamp('nfa_submitted_at'),
+  nfaApprovedAt: timestamp('nfa_approved_at'),
+  nfaRegistrationType: text('nfa_registration_type'), // individual | trust
+  nfaTrustDocumentId: integer('nfa_trust_document_id').references(() => documents.id, { onDelete: 'set null' }),
+  nfaEngravingText: text('nfa_engraving_text'),
+  nfaBarrelLength: text('nfa_barrel_length'),
+  nfaOverallLength: text('nfa_overall_length'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 })

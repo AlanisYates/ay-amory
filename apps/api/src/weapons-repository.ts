@@ -12,6 +12,7 @@ import {
 } from '@ay-armory/db'
 import { eq, and, asc, desc, sql } from 'drizzle-orm'
 import { photosRepository } from './photos-repository'
+import { documentsRepository } from './documents-repository'
 
 export type Weapon = typeof weapons.$inferSelect
 
@@ -116,18 +117,29 @@ export type CreateWeaponData = {
   serialNumber?: string | null
   notes?: string | null
   initialRounds?: number | null
+  purchasedAt?: Date | null
+  vendor?: string | null
+  purchasePriceCents?: number | null
+  fflName?: string | null
+  fflTransferFeeCents?: number | null
+  orderNumber?: string | null
+  isNfa?: boolean
+  nfaStatus?: string | null
+  nfaType?: string | null
+  nfaFormType?: string | null
+  nfaControlNumber?: string | null
+  nfaSubmittedAt?: Date | null
+  nfaApprovedAt?: Date | null
+  nfaRegistrationType?: string | null
+  nfaTrustDocumentId?: number | null
+  nfaEngravingText?: string | null
+  nfaBarrelLength?: string | null
+  nfaOverallLength?: string | null
 }
 
-export type UpdateWeaponData = {
-  name?: string
-  brand?: string | null
-  caliber?: string
-  type?: string
-  serialNumber?: string | null
-  notes?: string | null
+export type UpdateWeaponData = Partial<Omit<CreateWeaponData, 'userId'>> & {
   cleaningIntervalRounds?: number | null
   cleaningIntervalDays?: number | null
-  initialRounds?: number | null
 }
 
 export type WeaponCleaning = typeof weaponCleanings.$inferSelect
@@ -182,18 +194,27 @@ export type CreateAccessoryData = {
   serialNumber?: string | null
   batteryType?: string | null
   notes?: string | null
+  purchasedAt?: Date | null
+  vendor?: string | null
+  purchasePriceCents?: number | null
+  fflName?: string | null
+  fflTransferFeeCents?: number | null
+  orderNumber?: string | null
+  isNfa?: boolean
+  nfaStatus?: string | null
+  nfaType?: string | null
+  nfaFormType?: string | null
+  nfaControlNumber?: string | null
+  nfaSubmittedAt?: Date | null
+  nfaApprovedAt?: Date | null
+  nfaRegistrationType?: string | null
+  nfaTrustDocumentId?: number | null
+  nfaEngravingText?: string | null
+  nfaBarrelLength?: string | null
+  nfaOverallLength?: string | null
 }
 
-export type UpdateAccessoryData = {
-  weaponId?: number | null
-  mounted?: boolean
-  category?: string
-  name?: string
-  brand?: string | null
-  serialNumber?: string | null
-  batteryType?: string | null
-  notes?: string | null
-}
+export type UpdateAccessoryData = Partial<Omit<CreateAccessoryData, 'userId'>>
 
 export type WeaponGearSummary = {
   magazinesByWeaponId: Record<number, WeaponMagazine[]>
@@ -357,6 +378,24 @@ export const weaponsRepository = {
         serialNumber: data.serialNumber ?? null,
         notes: data.notes ?? null,
         initialRounds,
+        purchasedAt: data.purchasedAt ?? null,
+        vendor: data.vendor ?? null,
+        purchasePriceCents: data.purchasePriceCents ?? null,
+        fflName: data.fflName ?? null,
+        fflTransferFeeCents: data.fflTransferFeeCents ?? null,
+        orderNumber: data.orderNumber ?? null,
+        isNfa: data.isNfa ?? false,
+        nfaStatus: data.nfaStatus ?? null,
+        nfaType: data.nfaType ?? null,
+        nfaFormType: data.nfaFormType ?? null,
+        nfaControlNumber: data.nfaControlNumber ?? null,
+        nfaSubmittedAt: data.nfaSubmittedAt ?? null,
+        nfaApprovedAt: data.nfaApprovedAt ?? null,
+        nfaRegistrationType: data.nfaRegistrationType ?? null,
+        nfaTrustDocumentId: data.nfaTrustDocumentId ?? null,
+        nfaEngravingText: data.nfaEngravingText ?? null,
+        nfaBarrelLength: data.nfaBarrelLength ?? null,
+        nfaOverallLength: data.nfaOverallLength ?? null,
         createdAt: now,
         updatedAt: now,
       })
@@ -392,6 +431,7 @@ export const weaponsRepository = {
 
   async deleteWeapon(id: number, userId: number): Promise<void> {
     await photosRepository.deletePhotosForEntity(userId, 'weapon', id)
+    await documentsRepository.deleteDocumentsForEntity(userId, 'weapon', id)
     await db.delete(weapons).where(and(eq(weapons.id, id), eq(weapons.userId, userId)))
   },
 
@@ -419,7 +459,10 @@ export const weaponsRepository = {
       .where(and(eq(rangeDayStrings.weaponId, weaponId), eq(rangeDaySessions.userId, userId)))
       .orderBy(asc(rangeDaySessions.startedAt), asc(rangeDayStrings.occurredAt))
 
-    return buildWeaponFiringHistory(weapon, rows)
+    return buildWeaponFiringHistory(weapon, rows.map((r) => ({
+      ...r,
+      sessionStartedAt: r.sessionStartedAt ?? r.occurredAt,
+    })))
   },
 
   async getWeaponFiringTotals(userId: number): Promise<{ weaponId: number; totalRounds: number }[]> {
@@ -791,6 +834,24 @@ export const weaponsRepository = {
         serialNumber: data.serialNumber ?? null,
         batteryType: data.batteryType ?? null,
         notes: data.notes ?? null,
+        purchasedAt: data.purchasedAt ?? null,
+        vendor: data.vendor ?? null,
+        purchasePriceCents: data.purchasePriceCents ?? null,
+        fflName: data.fflName ?? null,
+        fflTransferFeeCents: data.fflTransferFeeCents ?? null,
+        orderNumber: data.orderNumber ?? null,
+        isNfa: data.isNfa ?? false,
+        nfaStatus: data.nfaStatus ?? null,
+        nfaType: data.nfaType ?? null,
+        nfaFormType: data.nfaFormType ?? null,
+        nfaControlNumber: data.nfaControlNumber ?? null,
+        nfaSubmittedAt: data.nfaSubmittedAt ?? null,
+        nfaApprovedAt: data.nfaApprovedAt ?? null,
+        nfaRegistrationType: data.nfaRegistrationType ?? null,
+        nfaTrustDocumentId: data.nfaTrustDocumentId ?? null,
+        nfaEngravingText: data.nfaEngravingText ?? null,
+        nfaBarrelLength: data.nfaBarrelLength ?? null,
+        nfaOverallLength: data.nfaOverallLength ?? null,
         createdAt: now,
         updatedAt: now,
       })
@@ -823,6 +884,7 @@ export const weaponsRepository = {
 
   async deleteAccessory(accessoryId: number, userId: number): Promise<void> {
     await photosRepository.deletePhotosForEntity(userId, 'accessory', accessoryId)
+    await documentsRepository.deleteDocumentsForEntity(userId, 'accessory', accessoryId)
     await db
       .delete(weaponAccessories)
       .where(and(eq(weaponAccessories.id, accessoryId), eq(weaponAccessories.userId, userId)))

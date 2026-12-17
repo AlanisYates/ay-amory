@@ -153,6 +153,54 @@ export async function ensureSchema(): Promise<void> {
     sql.raw(`CREATE INDEX IF NOT EXISTS "photos_user_entity_idx" ON "photos" USING btree ("user_id","entity_type","entity_id")`),
   )
 
+  // Documents vault (original files, no lossy compression).
+  await db.execute(
+    sql.raw(`CREATE TABLE IF NOT EXISTS "documents" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "user_id" integer NOT NULL,
+      "entity_type" text NOT NULL,
+      "entity_id" integer NOT NULL,
+      "category" text NOT NULL,
+      "title" text NOT NULL,
+      "original_filename" text NOT NULL,
+      "storage_key" text NOT NULL,
+      "mime_type" text NOT NULL,
+      "size_bytes" integer NOT NULL,
+      "sha256" text NOT NULL,
+      "document_date" timestamp,
+      "expires_at" timestamp,
+      "show_in_range_wallet" boolean DEFAULT false NOT NULL,
+      "notes" text,
+      "created_at" timestamp DEFAULT now() NOT NULL,
+      "updated_at" timestamp DEFAULT now() NOT NULL
+    )`),
+  )
+  await db.execute(
+    sql.raw(`CREATE INDEX IF NOT EXISTS "documents_user_entity_idx" ON "documents" USING btree ("user_id","entity_type","entity_id")`),
+  )
+
+  // Purchase/FFL + NFA columns on weapons and weapon_accessories.
+  for (const table of ['weapons', 'weapon_accessories']) {
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS purchased_at TIMESTAMP`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS vendor TEXT`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS purchase_price_cents INTEGER`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ffl_name TEXT`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS ffl_transfer_fee_cents INTEGER`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS order_number TEXT`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS is_nfa BOOLEAN DEFAULT false NOT NULL`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS nfa_status TEXT`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS nfa_type TEXT`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS nfa_form_type TEXT`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS nfa_control_number TEXT`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS nfa_submitted_at TIMESTAMP`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS nfa_approved_at TIMESTAMP`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS nfa_registration_type TEXT`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS nfa_trust_document_id INTEGER`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS nfa_engraving_text TEXT`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS nfa_barrel_length TEXT`))
+    await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS nfa_overall_length TEXT`))
+  }
+
   // Foreign keys (kept out of the baseline migration file because the
   // migrator splits statements on semicolons; these run as single statements).
   for (const ddl of FK_CONSTRAINTS) {
@@ -254,4 +302,7 @@ const FK_CONSTRAINTS = [
   `ALTER TABLE "weapon_accessories" ADD CONSTRAINT "weapon_accessories_weapon_id_weapons_id_fk" FOREIGN KEY ("weapon_id") REFERENCES "public"."weapons"("id") ON DELETE set null ON UPDATE no action`,
   `ALTER TABLE "weapons" ADD CONSTRAINT "weapons_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE no action ON UPDATE no action`,
   `ALTER TABLE "photos" ADD CONSTRAINT "photos_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action`,
+  `ALTER TABLE "documents" ADD CONSTRAINT "documents_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action`,
+  `ALTER TABLE "weapons" ADD CONSTRAINT "weapons_nfa_trust_document_id_documents_id_fk" FOREIGN KEY ("nfa_trust_document_id") REFERENCES "public"."documents"("id") ON DELETE set null ON UPDATE no action`,
+  `ALTER TABLE "weapon_accessories" ADD CONSTRAINT "weapon_accessories_nfa_trust_document_id_documents_id_fk" FOREIGN KEY ("nfa_trust_document_id") REFERENCES "public"."documents"("id") ON DELETE set null ON UPDATE no action`,
 ]

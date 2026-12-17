@@ -60,7 +60,7 @@ auth.post('/login', async (c) => {
 })
 
 auth.get('/me', jwt({ secret: JWT_SECRET, alg: 'HS256' }), async (c) => {
-  const payload = c.get('jwtPayload')
+  const payload = c.get('jwtPayload') as { sub: number }
   const user = await userRepository.findById(payload.sub)
   if (!user) {
     return c.json({ error: 'User not found' }, 404)
