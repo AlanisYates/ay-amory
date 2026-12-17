@@ -4,6 +4,8 @@ import { OnboardingHomeCard, OnboardingWizard, isOnboardingDismissed, dismissOnb
 import { ToolsHub } from './components/ToolsHub'
 import { AuthImage, evictPhotoCache } from './components/AuthImage'
 import { PhotoGallery, fetchPrimaryPhotos, uploadCompressedPhoto, type PhotoItem, type PrimaryPhotoMap } from './components/PhotoGallery'
+import { DocumentSection, DocumentViewerModal } from './components/DocumentSection'
+import { fetchEntityDocuments, type DocumentItem } from './lib/documentsApi'
 import { formatBaselineCaption, formatTargetStringCaption, getNextBaselineTargetNumber, parseTargetCaption } from './lib/targetGrouping'
 
 type ConfirmOptions = {
@@ -224,11 +226,36 @@ type RangeDaySession = {
   rangeGear?: RangeDayGearPlan | null
 }
 
+type NfaStatus = 'pending' | 'approved'
+type NfaType = 'sbr' | 'suppressor' | 'sbs' | 'aow' | 'dd' | 'mg'
+type NfaFormType = 'form_1' | 'form_4' | 'form_5'
+type NfaRegistrationType = 'individual' | 'trust'
+
 type Weapon = {
   id: number; userId: number; name: string; brand: string | null; caliber: string
   type: string; serialNumber: string | null; notes: string | null
   cleaningIntervalRounds: number | null; cleaningIntervalDays: number | null
   initialRounds: number
+  // Purchase / FFL
+  purchasedAt: string | null
+  vendor: string | null
+  purchasePriceCents: number | null
+  fflName: string | null
+  fflTransferFeeCents: number | null
+  orderNumber: string | null
+  // NFA
+  isNfa: boolean
+  nfaStatus: NfaStatus | null
+  nfaType: NfaType | null
+  nfaFormType: NfaFormType | null
+  nfaControlNumber: string | null
+  nfaSubmittedAt: string | null
+  nfaApprovedAt: string | null
+  nfaRegistrationType: NfaRegistrationType | null
+  nfaTrustDocumentId: number | null
+  nfaEngravingText: string | null
+  nfaBarrelLength: string | null
+  nfaOverallLength: string | null
   createdAt: string; updatedAt: string
 }
 type WeaponMaintenanceSchedule = {
@@ -281,6 +308,26 @@ type WeaponAccessory = {
   serialNumber: string | null
   batteryType: string | null
   notes: string | null
+  // Purchase / FFL
+  purchasedAt: string | null
+  vendor: string | null
+  purchasePriceCents: number | null
+  fflName: string | null
+  fflTransferFeeCents: number | null
+  orderNumber: string | null
+  // NFA
+  isNfa: boolean
+  nfaStatus: NfaStatus | null
+  nfaType: NfaType | null
+  nfaFormType: NfaFormType | null
+  nfaControlNumber: string | null
+  nfaSubmittedAt: string | null
+  nfaApprovedAt: string | null
+  nfaRegistrationType: NfaRegistrationType | null
+  nfaTrustDocumentId: number | null
+  nfaEngravingText: string | null
+  nfaBarrelLength: string | null
+  nfaOverallLength: string | null
   createdAt: string
   updatedAt: string
 }
@@ -501,6 +548,52 @@ function countWeaponsMaintenanceDue(
     if (evals.some(e => e.isDue)) count++
   }
   return count
+}
+
+function formatMoneyCents(cents: number | null | undefined): string {
+  if (cents == null || !Number.isFinite(cents)) return ''
+  return (cents / 100).toLocaleString(undefined, { style: 'currency', currency: 'USD' })
+}
+
+function dollarsToCents(input: string): number | null {
+  const raw = input.trim().replace(/[$,]/g, '')
+  if (!raw) return null
+  const n = Number(raw)
+  if (!Number.isFinite(n) || n < 0) return null
+  return Math.round(n * 100)
+}
+
+function centsToDollarsInput(cents: number | null | undefined): string {
+  if (cents == null || !Number.isFinite(cents)) return ''
+  return (cents / 100).toFixed(2).replace(/\.00$/, '').replace(/(\.\d)0$/, '$1')
+}
+
+function toDateInputValue(iso: string | null | undefined): string {
+  if (!iso) return ''
+  if (/^\d{4}-\d{2}-\d{2}/.test(iso)) return iso.slice(0, 10)
+  const d = new Date(iso)
+  if (Number.isNaN(d.getTime())) return ''
+  const y = d.getUTCFullYear()
+  const m = String(d.getUTCMonth() + 1).padStart(2, '0')
+  const day = String(d.getUTCDate()).padStart(2, '0')
+  return `${y}-${m}-${day}`
+}
+
+function nfaTypeLabel(v: string | null | undefined): string {
+  const map: Record<string, string> = { sbr: 'SBR', suppressor: 'Suppressor', sbs: 'SBS', aow: 'AOW', dd: 'DD', mg: 'MG' }
+  return v ? (map[v] ?? v.toUpperCase()) : 'NFA'
+}
+
+function nfaFormLabel(v: string | null | undefined): string {
+  const map: Record<string, string> = { form_1: 'Form 1', form_4: 'Form 4', form_5: 'Form 5' }
+  return v ? (map[v] ?? v) : 'Form'
+}
+
+function nfaWaitingDays(submittedAt: string | null | undefined): number | null {
+  if (!submittedAt) return null
+  const t = new Date(submittedAt).getTime()
+  if (Number.isNaN(t)) return null
+  return Math.max(0, Math.floor((Date.now() - t) / 86400000))
 }
 
 function formatMaintenanceChip(title: string): string {
@@ -1014,6 +1107,7 @@ function BrandSelect({ value, onChange }: { value: string; onChange: (v: string)
 
 // ── Components ────────────────────────────────────────────────────────────
 
+// @ts-expect-error kept for future dashboard use
 function InventoryCards({ inventory, onEmpty, onCaliberClick }: {
   inventory: InventoryItem[]
   onEmpty: () => void
@@ -1087,7 +1181,7 @@ type AddAmmoRow =
   | { kind: 'existing'; ammoTypeId: number; quantity: number; price: string }
   | { kind: 'new'; name: string; caliber: string; brand: string; grain: string; quantity: number; price: string }
 
-function ExpendForm({ ammoTypes, onSuccess, onClose }: {
+function ExpendForm({ ammoTypes, onSuccess, onClose: _onClose }: {
   ammoTypes: AmmoType[]; onSuccess: () => void; onClose: () => void
 }) {
   const [ammoTypeId, setAmmoTypeId] = useState(ammoTypes[0]?.id ?? 0)
@@ -3824,7 +3918,7 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
 }) {
   const [session, setSession] = useState(initialSession)
   const [bag, setBag] = useState<BagItem[]>(initialSession.bag ?? [])
-  const [weapons, setWeapons] = useState<Weapon[]>(initialSession.weapons ?? [])
+  const [weapons] = useState<Weapon[]>(initialSession.weapons ?? [])
   const [gunLoaded, setGunLoaded] = useState<GunLoaded[]>(initialSession.gunLoaded ?? [])
   const [strings, setStrings] = useState<RangeDayString[]>(initialSession.strings ?? [])
   const [ammoTypes, setAmmoTypes] = useState<AmmoType[]>(initialAmmoTypes)
@@ -5507,10 +5601,43 @@ function WeaponFormModal({
   const [initialRounds, setInitialRounds] = useState(
     weapon && weapon.initialRounds > 0 ? String(weapon.initialRounds) : '',
   )
+  // Purchase / FFL
+  const [purchasedAt, setPurchasedAt] = useState(toDateInputValue(weapon?.purchasedAt))
+  const [vendor, setVendor] = useState(weapon?.vendor ?? '')
+  const [purchasePrice, setPurchasePrice] = useState(centsToDollarsInput(weapon?.purchasePriceCents))
+  const [fflName, setFflName] = useState(weapon?.fflName ?? '')
+  const [fflTransferFee, setFflTransferFee] = useState(centsToDollarsInput(weapon?.fflTransferFeeCents))
+  const [orderNumber, setOrderNumber] = useState(weapon?.orderNumber ?? '')
+  const hasPurchaseInfo = Boolean(weapon?.purchasedAt || weapon?.vendor || weapon?.purchasePriceCents != null || weapon?.fflName || weapon?.fflTransferFeeCents != null || weapon?.orderNumber)
+  const [purchaseOpen, setPurchaseOpen] = useState(hasPurchaseInfo)
+  // NFA
+  const [isNfa, setIsNfa] = useState(Boolean(weapon?.isNfa))
+  const [nfaStatus, setNfaStatus] = useState<NfaStatus>(weapon?.nfaStatus === 'pending' ? 'pending' : 'approved')
+  const [nfaType, setNfaType] = useState<NfaType | ''>((weapon?.nfaType as NfaType) ?? '')
+  const [nfaFormType, setNfaFormType] = useState<NfaFormType | ''>((weapon?.nfaFormType as NfaFormType) ?? '')
+  const [nfaControlNumber, setNfaControlNumber] = useState(weapon?.nfaControlNumber ?? '')
+  const [nfaSubmittedAt, setNfaSubmittedAt] = useState(toDateInputValue(weapon?.nfaSubmittedAt))
+  const [nfaApprovedAt, setNfaApprovedAt] = useState(toDateInputValue(weapon?.nfaApprovedAt))
+  const [nfaRegistrationType, setNfaRegistrationType] = useState<NfaRegistrationType | ''>((weapon?.nfaRegistrationType as NfaRegistrationType) ?? '')
+  const [nfaTrustDocumentId, setNfaTrustDocumentId] = useState<number | ''>(weapon?.nfaTrustDocumentId ?? '')
+  const [nfaEngravingText, setNfaEngravingText] = useState(weapon?.nfaEngravingText ?? '')
+  const [nfaBarrelLength, setNfaBarrelLength] = useState(weapon?.nfaBarrelLength ?? '')
+  const [nfaOverallLength, setNfaOverallLength] = useState(weapon?.nfaOverallLength ?? '')
+  const [trustDocs, setTrustDocs] = useState<DocumentItem[]>([])
+
   const [safeGearOpen, setSafeGearOpen] = useState(false)
   const [selectedGearIds, setSelectedGearIds] = useState<number[]>([])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+
+  useEffect(() => {
+    if (!isNfa || nfaRegistrationType !== 'trust') return
+    let cancelled = false
+    fetchEntityDocuments('user').then((rows) => {
+      if (!cancelled) setTrustDocs(rows.filter((d) => d.category === 'trust'))
+    }).catch(() => { if (!cancelled) setTrustDocs([]) })
+    return () => { cancelled = true }
+  }, [isNfa, nfaRegistrationType])
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -5532,7 +5659,7 @@ function WeaponFormModal({
       return
     }
     setBusy(true)
-    const payload = {
+    const payload: Record<string, unknown> = {
       name: trimmedName,
       brand: brand.trim() || null,
       caliber,
@@ -5540,6 +5667,24 @@ function WeaponFormModal({
       serialNumber: serialNumber.trim() || null,
       notes: notes.trim() || null,
       initialRounds: initialRounds ? Math.max(0, Math.floor(Number(initialRounds))) : 0,
+      purchasedAt: purchasedAt || null,
+      vendor: vendor.trim() || null,
+      purchasePriceCents: dollarsToCents(purchasePrice),
+      fflName: fflName.trim() || null,
+      fflTransferFeeCents: dollarsToCents(fflTransferFee),
+      orderNumber: orderNumber.trim() || null,
+      isNfa,
+      nfaStatus: isNfa ? nfaStatus : null,
+      nfaType: isNfa && nfaType ? nfaType : null,
+      nfaFormType: isNfa && nfaFormType ? nfaFormType : null,
+      nfaControlNumber: isNfa ? (nfaControlNumber.trim() || null) : null,
+      nfaSubmittedAt: isNfa && nfaSubmittedAt ? nfaSubmittedAt : null,
+      nfaApprovedAt: isNfa && nfaApprovedAt ? nfaApprovedAt : null,
+      nfaRegistrationType: isNfa && nfaRegistrationType ? nfaRegistrationType : null,
+      nfaTrustDocumentId: isNfa && nfaRegistrationType === 'trust' && nfaTrustDocumentId !== '' ? Number(nfaTrustDocumentId) : null,
+      nfaEngravingText: isNfa ? (nfaEngravingText.trim() || null) : null,
+      nfaBarrelLength: isNfa ? (nfaBarrelLength.trim() || null) : null,
+      nfaOverallLength: isNfa ? (nfaOverallLength.trim() || null) : null,
     }
 
     const res = await apiFetch(isEdit ? `/weapons/${weapon!.id}` : '/weapons', {
@@ -5696,6 +5841,166 @@ function WeaponFormModal({
                 onChange={e => setNotes(e.target.value)}
                 className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900 resize-y"
               />
+            </div>
+
+            {/* Purchase & FFL Details */}
+            <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 overflow-hidden">
+              <button
+                type="button"
+                onClick={() => setPurchaseOpen(o => !o)}
+                className="w-full flex items-center justify-between gap-2 px-3 py-2.5 text-left text-xs font-medium text-neutral-700 dark:text-neutral-200 hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer"
+              >
+                <span className="flex items-center gap-2">
+                  <span>Purchase &amp; FFL Details</span>
+                  {(dollarsToCents(purchasePrice) != null || dollarsToCents(fflTransferFee) != null) && (
+                    <span className="text-[11px] px-1.5 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 tabular-nums">
+                      Total {formatMoneyCents((dollarsToCents(purchasePrice) ?? 0) + (dollarsToCents(fflTransferFee) ?? 0))}
+                    </span>
+                  )}
+                </span>
+                <span className="text-neutral-400 dark:text-neutral-500">{purchaseOpen ? '▾' : '▸'}</span>
+              </button>
+              {purchaseOpen && (
+                <div className="border-t border-neutral-200 dark:border-neutral-700 p-3 space-y-3 bg-neutral-50/50 dark:bg-neutral-800/20">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">Purchase Date</label>
+                      <input type="date" value={purchasedAt} onChange={e => setPurchasedAt(e.target.value)} className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">Vendor</label>
+                      <input type="text" value={vendor} onChange={e => setVendor(e.target.value)} placeholder="Store / seller" className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">Purchase Price</label>
+                      <input type="text" inputMode="decimal" value={purchasePrice} onChange={e => setPurchasePrice(e.target.value)} placeholder="0.00" className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">FFL Transfer Fee</label>
+                      <input type="text" inputMode="decimal" value={fflTransferFee} onChange={e => setFflTransferFee(e.target.value)} placeholder="0.00" className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">Transferring FFL</label>
+                      <input type="text" value={fflName} onChange={e => setFflName(e.target.value)} placeholder="FFL / dealer name" className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">Order / Invoice #</label>
+                      <input type="text" value={orderNumber} onChange={e => setOrderNumber(e.target.value)} placeholder="Optional" className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900" />
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Total is calculated as purchase price + transfer fee.</p>
+                </div>
+              )}
+            </div>
+
+            {/* NFA */}
+            <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 overflow-hidden">
+              <div className="flex items-center justify-between gap-2 px-3 py-2.5 bg-white dark:bg-neutral-900">
+                <div>
+                  <p className="text-xs font-medium text-neutral-700 dark:text-neutral-200">NFA Regulated Item</p>
+                  <p className="text-[11px] text-neutral-500 dark:text-neutral-400">Track Form 1/4, tax stamp status, and trust.</p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsNfa(v => !v)}
+                  className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors cursor-pointer ${isNfa ? 'bg-neutral-900 dark:bg-white' : 'bg-neutral-300 dark:bg-neutral-700'}`}
+                  aria-pressed={isNfa}
+                  aria-label="Toggle NFA regulated item"
+                >
+                  <span className={`inline-block h-4 w-4 transform rounded-full bg-white dark:bg-neutral-900 transition-transform ${isNfa ? 'translate-x-6' : 'translate-x-1'}`} />
+                </button>
+              </div>
+              {isNfa && (
+                <div className="border-t border-neutral-200 dark:border-neutral-700 p-3 space-y-3 bg-neutral-50/50 dark:bg-neutral-800/20">
+                  <div className="flex items-center gap-2">
+                    <div className="inline-flex rounded-lg border border-neutral-200 dark:border-neutral-700 p-0.5 bg-white dark:bg-neutral-900">
+                      {(['pending', 'approved'] as const).map(s => (
+                        <button key={s} type="button" onClick={() => setNfaStatus(s)} className={`px-2.5 py-1.5 text-[11px] font-medium rounded-md cursor-pointer ${nfaStatus === s ? (s === 'approved' ? 'bg-green-600 text-white' : 'bg-amber-500 text-white') : 'text-neutral-600 dark:text-neutral-300'}`}>
+                          {s === 'pending' ? 'Pending' : 'Approved'}
+                        </button>
+                      ))}
+                    </div>
+                    {nfaStatus === 'pending' && nfaSubmittedAt && (
+                      <span className="text-[11px] px-2 py-1 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                        Waiting {nfaWaitingDays(nfaSubmittedAt)}d
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">NFA Type</label>
+                      <select value={nfaType} onChange={e => setNfaType(e.target.value as NfaType | '')} className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900">
+                        <option value="">Select…</option>
+                        <option value="sbr">SBR</option>
+                        <option value="suppressor">Suppressor</option>
+                        <option value="sbs">SBS</option>
+                        <option value="aow">AOW</option>
+                        <option value="dd">DD</option>
+                        <option value="mg">MG</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">Form Type</label>
+                      <select value={nfaFormType} onChange={e => setNfaFormType(e.target.value as NfaFormType | '')} className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900">
+                        <option value="">Select…</option>
+                        <option value="form_1">Form 1</option>
+                        <option value="form_4">Form 4</option>
+                        <option value="form_5">Form 5</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">Control / Permit #</label>
+                      <input type="text" value={nfaControlNumber} onChange={e => setNfaControlNumber(e.target.value)} className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">Registered To</label>
+                      <select value={nfaRegistrationType} onChange={e => setNfaRegistrationType(e.target.value as NfaRegistrationType | '')} className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900">
+                        <option value="">Select…</option>
+                        <option value="individual">Individual</option>
+                        <option value="trust">Trust</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">Submitted Date</label>
+                      <input type="date" value={nfaSubmittedAt} onChange={e => setNfaSubmittedAt(e.target.value)} className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900" />
+                    </div>
+                    <div>
+                      <label className={`block text-[11px] font-medium mb-1 ${nfaStatus === 'pending' ? 'text-neutral-400 dark:text-neutral-500' : 'text-neutral-600 dark:text-neutral-300'}`}>Approval Date {nfaStatus === 'pending' && <span>(optional)</span>}</label>
+                      <input type="date" value={nfaApprovedAt} onChange={e => setNfaApprovedAt(e.target.value)} className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900" />
+                    </div>
+                  </div>
+
+                  {nfaRegistrationType === 'trust' && (
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">Trust Document</label>
+                      {trustDocs.length > 0 ? (
+                        <select value={nfaTrustDocumentId === '' ? '' : String(nfaTrustDocumentId)} onChange={e => setNfaTrustDocumentId(e.target.value ? Number(e.target.value) : '')} className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900">
+                          <option value="">Select trust PDF…</option>
+                          {trustDocs.map(d => <option key={d.id} value={d.id}>{d.title}</option>)}
+                        </select>
+                      ) : (
+                        <p className="text-[11px] text-neutral-500 dark:text-neutral-400">No Trust document uploaded yet. Upload one in Documents/Vault (category: Trust), then select it here.</p>
+                      )}
+                    </div>
+                  )}
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-3">
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">Engraving Text</label>
+                      <input type="text" value={nfaEngravingText} onChange={e => setNfaEngravingText(e.target.value)} placeholder="Trust / maker engraving" className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">Barrel Length</label>
+                      <input type="text" value={nfaBarrelLength} onChange={e => setNfaBarrelLength(e.target.value)} placeholder={'e.g. 10.3"'} className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900" />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-neutral-600 dark:text-neutral-300 mb-1">Overall Length (OAL)</label>
+                      <input type="text" value={nfaOverallLength} onChange={e => setNfaOverallLength(e.target.value)} placeholder={'e.g. 26.5"'} className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900" />
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
 
             {!isEdit && unassignedAccessories.length > 0 && (
@@ -6602,16 +6907,7 @@ function AccessoryForm({
   defaultWeaponId?: number | null
   defaultMounted?: boolean
   showWeaponSelect?: boolean
-  onSave: (payload: {
-    name: string
-    category: AccessoryCategory
-    brand: string | null
-    serialNumber: string | null
-    batteryType: string | null
-    notes: string | null
-    weaponId: number | null
-    mounted: boolean
-  }) => Promise<string | null>
+  onSave: (payload: Record<string, unknown>) => Promise<string | null>
   onCancel: () => void
 }) {
   const [name, setName] = useState(initial?.name ?? '')
@@ -6626,8 +6922,44 @@ function AccessoryForm({
   const [mounted, setMounted] = useState<boolean>(
     initial ? Boolean(initial.mounted) : defaultMounted,
   )
+  // Purchase / FFL
+  const [purchasedAt, setPurchasedAt] = useState(toDateInputValue(initial?.purchasedAt))
+  const [vendor, setVendor] = useState(initial?.vendor ?? '')
+  const [purchasePrice, setPurchasePrice] = useState(centsToDollarsInput(initial?.purchasePriceCents))
+  const [fflName, setFflName] = useState(initial?.fflName ?? '')
+  const [fflTransferFee, setFflTransferFee] = useState(centsToDollarsInput(initial?.fflTransferFeeCents))
+  const [orderNumber, setOrderNumber] = useState(initial?.orderNumber ?? '')
+  const hasPurchaseInfo = Boolean(initial?.purchasedAt || initial?.vendor || initial?.purchasePriceCents != null || initial?.fflName || initial?.fflTransferFeeCents != null || initial?.orderNumber)
+  const [purchaseOpen, setPurchaseOpen] = useState(hasPurchaseInfo)
+  // NFA
+  const [isNfa, setIsNfa] = useState(Boolean(initial?.isNfa))
+  const [nfaStatus, setNfaStatus] = useState<NfaStatus>(initial?.nfaStatus === 'pending' ? 'pending' : 'approved')
+  const [nfaType, setNfaType] = useState<NfaType | ''>((initial?.nfaType as NfaType) ?? (category === 'suppressor' ? 'suppressor' : ''))
+  const [nfaFormType, setNfaFormType] = useState<NfaFormType | ''>((initial?.nfaFormType as NfaFormType) ?? '')
+  const [nfaControlNumber, setNfaControlNumber] = useState(initial?.nfaControlNumber ?? '')
+  const [nfaSubmittedAt, setNfaSubmittedAt] = useState(toDateInputValue(initial?.nfaSubmittedAt))
+  const [nfaApprovedAt, setNfaApprovedAt] = useState(toDateInputValue(initial?.nfaApprovedAt))
+  const [nfaRegistrationType, setNfaRegistrationType] = useState<NfaRegistrationType | ''>((initial?.nfaRegistrationType as NfaRegistrationType) ?? '')
+  const [nfaTrustDocumentId, setNfaTrustDocumentId] = useState<number | ''>(initial?.nfaTrustDocumentId ?? '')
+  const [nfaEngravingText, setNfaEngravingText] = useState(initial?.nfaEngravingText ?? '')
+  const [nfaBarrelLength, setNfaBarrelLength] = useState(initial?.nfaBarrelLength ?? '')
+  const [nfaOverallLength, setNfaOverallLength] = useState(initial?.nfaOverallLength ?? '')
+  const [trustDocs, setTrustDocs] = useState<DocumentItem[]>([])
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+
+  useEffect(() => {
+    if (!isNfa || nfaRegistrationType !== 'trust') return
+    let cancelled = false
+    fetchEntityDocuments('user').then((rows) => {
+      if (!cancelled) setTrustDocs(rows.filter((d) => d.category === 'trust'))
+    }).catch(() => { if (!cancelled) setTrustDocs([]) })
+    return () => { cancelled = true }
+  }, [isNfa, nfaRegistrationType])
+
+  useEffect(() => {
+    if (category === 'suppressor' && isNfa && !nfaType) setNfaType('suppressor')
+  }, [category, isNfa, nfaType])
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -6644,6 +6976,24 @@ function AccessoryForm({
       notes: notes.trim() || null,
       weaponId: parsedWeaponId,
       mounted: parsedWeaponId != null ? mounted : false,
+      purchasedAt: purchasedAt || null,
+      vendor: vendor.trim() || null,
+      purchasePriceCents: dollarsToCents(purchasePrice),
+      fflName: fflName.trim() || null,
+      fflTransferFeeCents: dollarsToCents(fflTransferFee),
+      orderNumber: orderNumber.trim() || null,
+      isNfa,
+      nfaStatus: isNfa ? nfaStatus : null,
+      nfaType: isNfa && (nfaType || (category === 'suppressor' ? 'suppressor' : '')) ? (nfaType || 'suppressor') : null,
+      nfaFormType: isNfa && nfaFormType ? nfaFormType : null,
+      nfaControlNumber: isNfa ? (nfaControlNumber.trim() || null) : null,
+      nfaSubmittedAt: isNfa && nfaSubmittedAt ? nfaSubmittedAt : null,
+      nfaApprovedAt: isNfa && nfaApprovedAt ? nfaApprovedAt : null,
+      nfaRegistrationType: isNfa && nfaRegistrationType ? nfaRegistrationType : null,
+      nfaTrustDocumentId: isNfa && nfaRegistrationType === 'trust' && nfaTrustDocumentId !== '' ? Number(nfaTrustDocumentId) : null,
+      nfaEngravingText: isNfa ? (nfaEngravingText.trim() || null) : null,
+      nfaBarrelLength: isNfa ? (nfaBarrelLength.trim() || null) : null,
+      nfaOverallLength: isNfa ? (nfaOverallLength.trim() || null) : null,
     })
     setBusy(false)
     if (errorMsg) setErr(errorMsg)
@@ -6721,9 +7071,99 @@ function AccessoryForm({
           <span>Currently mounted (uncheck for unmounted / rotation for this weapon)</span>
         </label>
       )}
+
+      <div className="rounded-md border border-neutral-200 dark:border-neutral-700 overflow-hidden">
+        <button type="button" onClick={() => setPurchaseOpen(o => !o)} className="w-full flex items-center justify-between gap-2 px-2.5 py-2 text-left text-[11px] font-medium text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer">
+          <span className="flex items-center gap-2">
+            <span>Purchase &amp; FFL</span>
+            {(dollarsToCents(purchasePrice) != null || dollarsToCents(fflTransferFee) != null) && (
+              <span className="px-1.5 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 tabular-nums">
+                {formatMoneyCents((dollarsToCents(purchasePrice) ?? 0) + (dollarsToCents(fflTransferFee) ?? 0))}
+              </span>
+            )}
+          </span>
+          <span className="text-neutral-400">{purchaseOpen ? '▾' : '▸'}</span>
+        </button>
+        {purchaseOpen && (
+          <div className="border-t border-neutral-200 dark:border-neutral-700 p-2.5 grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <input type="date" value={purchasedAt} onChange={e => setPurchasedAt(e.target.value)} className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900" />
+            <input type="text" value={vendor} onChange={e => setVendor(e.target.value)} placeholder="Vendor" className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900" />
+            <input type="text" inputMode="decimal" value={purchasePrice} onChange={e => setPurchasePrice(e.target.value)} placeholder="Price (e.g. 799.00)" className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900" />
+            <input type="text" inputMode="decimal" value={fflTransferFee} onChange={e => setFflTransferFee(e.target.value)} placeholder="FFL transfer fee" className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900" />
+            <input type="text" value={fflName} onChange={e => setFflName(e.target.value)} placeholder="Transferring FFL" className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900" />
+            <input type="text" value={orderNumber} onChange={e => setOrderNumber(e.target.value)} placeholder="Order / invoice #" className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900" />
+          </div>
+        )}
+      </div>
+
+      <div className="rounded-md border border-neutral-200 dark:border-neutral-700 overflow-hidden">
+        <div className="flex items-center justify-between gap-2 px-2.5 py-2">
+          <div>
+            <p className="text-[11px] font-medium text-neutral-700 dark:text-neutral-200">NFA Regulated Item</p>
+            {category === 'suppressor' && !isNfa && <p className="text-[10px] text-amber-700 dark:text-amber-400">Suppressor selected — toggle on to track stamp/Form 4.</p>}
+          </div>
+          <button type="button" onClick={() => setIsNfa(v => !v)} className={`relative inline-flex h-5 w-9 items-center rounded-full transition-colors cursor-pointer ${isNfa ? 'bg-neutral-900 dark:bg-white' : 'bg-neutral-300 dark:bg-neutral-700'}`} aria-pressed={isNfa}>
+            <span className={`inline-block h-3.5 w-3.5 transform rounded-full bg-white dark:bg-neutral-900 transition-transform ${isNfa ? 'translate-x-[18px]' : 'translate-x-1'}`} />
+          </button>
+        </div>
+        {isNfa && (
+          <div className="border-t border-neutral-200 dark:border-neutral-700 p-2.5 space-y-2">
+            <div className="flex items-center gap-2 flex-wrap">
+              <div className="inline-flex rounded-md border border-neutral-200 dark:border-neutral-700 p-0.5 bg-white dark:bg-neutral-900">
+                {(['pending', 'approved'] as const).map(s => (
+                  <button key={s} type="button" onClick={() => setNfaStatus(s)} className={`px-2 py-1 text-[10px] font-medium rounded cursor-pointer ${nfaStatus === s ? (s === 'approved' ? 'bg-green-600 text-white' : 'bg-amber-500 text-white') : 'text-neutral-600 dark:text-neutral-300'}`}>{s === 'pending' ? 'Pending' : 'Approved'}</button>
+                ))}
+              </div>
+              {nfaStatus === 'pending' && nfaSubmittedAt && <span className="text-[10px] px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">Waiting {nfaWaitingDays(nfaSubmittedAt)}d</span>}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <select value={nfaType} onChange={e => setNfaType(e.target.value as NfaType | '')} className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900">
+                <option value="">NFA type…</option>
+                <option value="suppressor">Suppressor</option>
+                <option value="sbr">SBR</option>
+                <option value="sbs">SBS</option>
+                <option value="aow">AOW</option>
+                <option value="dd">DD</option>
+                <option value="mg">MG</option>
+              </select>
+              <select value={nfaFormType} onChange={e => setNfaFormType(e.target.value as NfaFormType | '')} className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900">
+                <option value="">Form type…</option>
+                <option value="form_4">Form 4</option>
+                <option value="form_1">Form 1</option>
+                <option value="form_5">Form 5</option>
+              </select>
+              <input type="text" value={nfaControlNumber} onChange={e => setNfaControlNumber(e.target.value)} placeholder="Control / permit #" className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900" />
+              <select value={nfaRegistrationType} onChange={e => setNfaRegistrationType(e.target.value as NfaRegistrationType | '')} className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900">
+                <option value="">Registered to…</option>
+                <option value="individual">Individual</option>
+                <option value="trust">Trust</option>
+              </select>
+              <input type="date" value={nfaSubmittedAt} onChange={e => setNfaSubmittedAt(e.target.value)} className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900" />
+              <input type="date" value={nfaApprovedAt} onChange={e => setNfaApprovedAt(e.target.value)} className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900" />
+            </div>
+            {nfaRegistrationType === 'trust' && (
+              trustDocs.length > 0 ? (
+                <select value={nfaTrustDocumentId === '' ? '' : String(nfaTrustDocumentId)} onChange={e => setNfaTrustDocumentId(e.target.value ? Number(e.target.value) : '')} className="w-full px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900">
+                  <option value="">Select trust PDF…</option>
+                  {trustDocs.map(d => <option key={d.id} value={d.id}>{d.title}</option>)}
+                </select>
+              ) : <p className="text-[10px] text-neutral-500 dark:text-neutral-400">No Trust document uploaded yet. Upload in Documents/Vault (Trust), then select here.</p>
+            )}
+            <input type="text" value={nfaEngravingText} onChange={e => setNfaEngravingText(e.target.value)} placeholder="Engraving text (optional)" className="w-full px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900" />
+            <div className="grid grid-cols-2 gap-2">
+              <input type="text" value={nfaBarrelLength} onChange={e => setNfaBarrelLength(e.target.value)} placeholder="Barrel length" className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900" />
+              <input type="text" value={nfaOverallLength} onChange={e => setNfaOverallLength(e.target.value)} placeholder="OAL" className="px-2 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-md text-xs bg-white dark:bg-neutral-900" />
+            </div>
+          </div>
+        )}
+      </div>
+
       {initial && (
         <div className="pt-1">
           <PhotoGallery entityType="accessory" entityId={initial.id} variant="single" />
+          <div className="mt-3">
+            <DocumentSection entityType="accessory" entityId={initial.id} title="Accessory Documents" defaultCategory={initial.category === 'suppressor' ? 'tax_stamp' : 'receipt'} />
+          </div>
         </div>
       )}
       <div className="flex gap-2 mt-1">
@@ -6746,16 +7186,7 @@ function SafeAccessoryModal({
 }: {
   weapons: Weapon[]
   initial?: WeaponAccessory | null
-  onSave: (payload: {
-    name: string
-    category: AccessoryCategory
-    brand: string | null
-    serialNumber: string | null
-    batteryType: string | null
-    notes: string | null
-    weaponId: number | null
-    mounted: boolean
-  }) => Promise<string | null>
+  onSave: (payload: Record<string, unknown>) => Promise<string | null>
   onClose: () => void
 }) {
   return (
@@ -6931,6 +7362,11 @@ function GearModal({
                 <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${meta.chipClass}`}>
                   {meta.badge}
                 </span>
+                {acc.isNfa && (
+                  <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${acc.nfaStatus === 'pending' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'}`}>
+                    {nfaFormLabel(acc.nfaFormType)} {acc.nfaStatus === 'pending' ? `Pending${acc.nfaSubmittedAt ? ` · ${nfaWaitingDays(acc.nfaSubmittedAt)}d` : ''}` : 'Approved'}
+                  </span>
+                )}
                 {acc.batteryType && (
                   <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-neutral-200/80 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-200">
                     {acc.batteryType}
@@ -6945,6 +7381,12 @@ function GearModal({
               </p>
               {acc.serialNumber && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">S/N: {acc.serialNumber}</p>}
               {acc.notes && <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">{acc.notes}</p>}
+              {(acc.purchasePriceCents != null || acc.fflTransferFeeCents != null || acc.vendor) && (
+                <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1">
+                  Total {formatMoneyCents((acc.purchasePriceCents ?? 0) + (acc.fflTransferFeeCents ?? 0))}
+                  {acc.vendor ? ` · ${acc.vendor}` : ''}
+                </p>
+              )}
             </div>
             <div className="flex items-center gap-1.5 flex-wrap pt-2 border-t border-neutral-200/60 dark:border-neutral-700/60">
               <button
@@ -8134,6 +8576,11 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
   const [showGearModal, setShowGearModal] = useState(false)
   const [gearModalTab, setGearModalTab] = useState<'magazines' | 'gear' | undefined>(undefined)
   const [showAllHistory, setShowAllHistory] = useState(false)
+  const [purchaseDetailsOpen, setPurchaseDetailsOpen] = useState(false)
+  const [weaponDocs, setWeaponDocs] = useState<DocumentItem[]>([])
+  const [linkedTrustDoc, setLinkedTrustDoc] = useState<DocumentItem | null>(null)
+  const [linkedMountedStampDocs, setLinkedMountedStampDocs] = useState<{ doc: DocumentItem; badge: string; subtitle?: string }[]>([])
+  const [stampViewerDoc, setStampViewerDoc] = useState<DocumentItem | null>(null)
 
   useEffect(() => { setShowAllHistory(false) }, [weaponId])
 
@@ -8147,6 +8594,40 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
     }
   }, [weaponId])
 
+  const loadWeaponDocs = useCallback(async (weaponRow?: Weapon | null, accessoryRows?: WeaponAccessory[]) => {
+    try {
+      const own = await fetchEntityDocuments('weapon', weaponId)
+      setWeaponDocs(own)
+    } catch {
+      setWeaponDocs([])
+    }
+    const mounted = (accessoryRows ?? []).filter(a => a.mounted !== false)
+    const stampLinks: { doc: DocumentItem; badge: string; subtitle?: string }[] = []
+    await Promise.all(mounted.filter(a => a.isNfa).map(async (acc) => {
+      try {
+        const docs = await fetchEntityDocuments('accessory', acc.id)
+        for (const doc of docs.filter(d => d.category === 'tax_stamp')) {
+          stampLinks.push({ doc, badge: 'Mounted Suppressor', subtitle: acc.name })
+        }
+      } catch { /* ignore */ }
+    }))
+    // de-dupe by doc id
+    const seen = new Set<number>()
+    setLinkedMountedStampDocs(stampLinks.filter(l => (seen.has(l.doc.id) ? false : (seen.add(l.doc.id), true))))
+
+    const trustId = weaponRow?.nfaTrustDocumentId ?? mounted.find(a => a.nfaTrustDocumentId)?.nfaTrustDocumentId ?? null
+    if (trustId) {
+      try {
+        const userDocs = await fetchEntityDocuments('user')
+        setLinkedTrustDoc(userDocs.find(d => d.id === trustId) ?? null)
+      } catch {
+        setLinkedTrustDoc(null)
+      }
+    } else {
+      setLinkedTrustDoc(null)
+    }
+  }, [weaponId])
+
   const load = useCallback(async () => {
     setLoading(true)
     const [wRes, hRes, mRes, gRes] = await Promise.all([
@@ -8155,17 +8636,21 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
       apiFetch(`/weapons/${weaponId}/maintenance`),
       apiFetch('/weapons/gear-summary'),
     ])
-    if (wRes.ok) setWeapon(await wRes.json())
+    const w: Weapon | null = wRes.ok ? await wRes.json() : null
+    if (w) setWeapon(w)
     if (hRes.ok) setHistory(await hRes.json())
     if (mRes.ok) setMaintenance(await mRes.json())
+    let accs: WeaponAccessory[] = []
     if (gRes.ok) {
       const summary: WeaponGearSummary = await gRes.json()
+      accs = summary.accessoriesByWeaponId?.[weaponId] ?? []
       setMagazines(summary.magazinesByWeaponId?.[weaponId] ?? [])
-      setAccessories(summary.accessoriesByWeaponId?.[weaponId] ?? [])
+      setAccessories(accs)
       setUnassignedAccessories(summary.unassignedAccessories ?? [])
     }
+    await loadWeaponDocs(w, accs)
     setLoading(false)
-  }, [weaponId])
+  }, [weaponId, loadWeaponDocs])
 
   useEffect(() => { load() }, [load])
 
@@ -8320,26 +8805,52 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
       {/* Weapon overview card */}
       <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-6 shadow-sm mb-8 md:mb-0 h-full">
         <div>
-          <div className="flex items-center gap-2">
-            <h2 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{weapon.name}</h2>
-            <button onClick={() => setEditing(true)} title="Edit weapon"
-              className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 cursor-pointer transition-colors">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07A4.5 4.5 0 018.738 17.5l-3.5.875.875-3.5a4.5 4.5 0 011.447-1.843L16.862 4.487z" /></svg>
-            </button>
-          </div>
-          <div className="flex items-center gap-2 mt-1 text-sm text-neutral-500 dark:text-neutral-400 flex-wrap">
-            {weapon.brand && (
-              <span className="bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full font-medium text-neutral-700 dark:text-neutral-200">
-                {weapon.brand}
-              </span>
-            )}
-            <span className="bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full capitalize">{weapon.type}</span>
-            <span className="bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full">{weapon.caliber}</span>
-            {weapon.serialNumber && <span>S/N: {weapon.serialNumber}</span>}
-            {weapon.createdAt && (
-              <span className="text-xs text-neutral-400 dark:text-neutral-500">
-                Added {new Date(weapon.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
-              </span>
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <h2 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100">{weapon.name}</h2>
+                <button onClick={() => setEditing(true)} title="Edit weapon"
+                  className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 cursor-pointer transition-colors">
+                  <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M16.862 4.487l1.687-1.688a1.875 1.875 0 112.652 2.652L10.582 16.07A4.5 4.5 0 018.738 17.5l-3.5.875.875-3.5a4.5 4.5 0 011.447-1.843L16.862 4.487z" /></svg>
+                </button>
+                {weapon.isNfa && (
+                  <>
+                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-neutral-900 text-white dark:bg-white dark:text-neutral-900">NFA · {nfaTypeLabel(weapon.nfaType)}</span>
+                    <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${weapon.nfaStatus === 'pending' ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-green-100 text-green-800 dark:bg-green-900/40 dark:text-green-300'}`}>
+                      {nfaFormLabel(weapon.nfaFormType)} {weapon.nfaStatus === 'pending' ? `Pending${weapon.nfaSubmittedAt ? ` · ${nfaWaitingDays(weapon.nfaSubmittedAt)}d` : ''}` : 'Approved'}
+                    </span>
+                  </>
+                )}
+              </div>
+              <div className="flex items-center gap-2 mt-1 text-sm text-neutral-500 dark:text-neutral-400 flex-wrap">
+                {weapon.brand && (
+                  <span className="bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full font-medium text-neutral-700 dark:text-neutral-200">
+                    {weapon.brand}
+                  </span>
+                )}
+                <span className="bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full capitalize">{weapon.type}</span>
+                <span className="bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 rounded-full">{weapon.caliber}</span>
+                {weapon.serialNumber && <span>S/N: {weapon.serialNumber}</span>}
+                {weapon.createdAt && (
+                  <span className="text-xs text-neutral-400 dark:text-neutral-500">
+                    Added {new Date(weapon.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+                  </span>
+                )}
+              </div>
+            </div>
+            {weapon.isNfa && (
+              <button
+                type="button"
+                onClick={() => {
+                  const stamp = weaponDocs.find(d => d.category === 'tax_stamp')
+                  if (stamp) setStampViewerDoc(stamp)
+                  else document.getElementById('weapon-documents')?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                }}
+                className="shrink-0 px-3 py-2 text-xs font-semibold rounded-lg border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50 dark:bg-emerald-950/30 text-emerald-800 dark:text-emerald-300 hover:bg-emerald-100 dark:hover:bg-emerald-950/50 cursor-pointer"
+                title={weaponDocs.some(d => d.category === 'tax_stamp') ? 'Open tax stamp' : 'No tax stamp uploaded yet — jump to documents'}
+              >
+                Show Stamp
+              </button>
             )}
           </div>
               {weapon.notes && <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-2">{weapon.notes}</p>}
@@ -8361,6 +8872,52 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
                   </div>
                 ))}
               </div>
+
+              {(weapon.purchasePriceCents != null || weapon.fflTransferFeeCents != null || weapon.vendor || weapon.purchasedAt || weapon.orderNumber) && (
+                <div className="mt-3 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50/70 dark:bg-neutral-800/40 px-3 py-2.5">
+                  <div className="flex items-center justify-between gap-2 flex-wrap">
+                    <div className="min-w-0">
+                      <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Purchase Total</p>
+                      <div className="flex items-baseline gap-2 flex-wrap">
+                        <p className="text-lg font-semibold text-neutral-900 dark:text-neutral-100 tabular-nums">
+                          {formatMoneyCents((weapon.purchasePriceCents ?? 0) + (weapon.fflTransferFeeCents ?? 0))}
+                        </p>
+                        {weapon.purchasedAt && <span className="text-xs text-neutral-500 dark:text-neutral-400">{new Date(weapon.purchasedAt).toLocaleDateString(undefined, { month: 'short', year: 'numeric' })}</span>}
+                        {weapon.vendor && <span className="text-xs text-neutral-500 dark:text-neutral-400 truncate">· {weapon.vendor}</span>}
+                      </div>
+                    </div>
+                    <button type="button" onClick={() => setPurchaseDetailsOpen(v => !v)} className="text-xs font-medium text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100 cursor-pointer underline decoration-dotted underline-offset-2">
+                      ⓘ Details
+                    </button>
+                  </div>
+                  {purchaseDetailsOpen && (
+                    <div className="mt-2 pt-2 border-t border-neutral-200 dark:border-neutral-700 grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+                      <p className="text-neutral-500 dark:text-neutral-400">Gun price <span className="text-neutral-800 dark:text-neutral-100 tabular-nums">{weapon.purchasePriceCents != null ? formatMoneyCents(weapon.purchasePriceCents) : '—'}</span></p>
+                      <p className="text-neutral-500 dark:text-neutral-400">FFL transfer <span className="text-neutral-800 dark:text-neutral-100 tabular-nums">{weapon.fflTransferFeeCents != null ? formatMoneyCents(weapon.fflTransferFeeCents) : '—'}</span></p>
+                      <p className="text-neutral-500 dark:text-neutral-400">Transferring FFL <span className="text-neutral-800 dark:text-neutral-100">{weapon.fflName || '—'}</span></p>
+                      <p className="text-neutral-500 dark:text-neutral-400">Order # <span className="text-neutral-800 dark:text-neutral-100">{weapon.orderNumber || '—'}</span></p>
+                      {(() => {
+                        const receipt = weaponDocs.find(d => d.category === 'receipt') || weaponDocs.find(d => d.category === 'ffl_transfer')
+                        return receipt ? (
+                          <button type="button" onClick={() => setStampViewerDoc(receipt)} className="sm:col-span-2 text-left text-xs text-blue-700 dark:text-blue-400 hover:underline cursor-pointer mt-1">Open receipt / transfer doc →</button>
+                        ) : null
+                      })()}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {weapon.isNfa && (
+                <div className="mt-3 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50/70 dark:bg-neutral-800/40 px-3 py-2.5">
+                  <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide mb-1.5">NFA details</p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-4 gap-y-1.5 text-xs">
+                    <p className="text-neutral-500 dark:text-neutral-400">Control # <span className="text-neutral-800 dark:text-neutral-100">{weapon.nfaControlNumber || '—'}</span></p>
+                    <p className="text-neutral-500 dark:text-neutral-400">Registered to <span className="text-neutral-800 dark:text-neutral-100 capitalize">{weapon.nfaRegistrationType || '—'}</span></p>
+                    <p className="text-neutral-500 dark:text-neutral-400">Engraving <span className="text-neutral-800 dark:text-neutral-100">{weapon.nfaEngravingText || '—'}</span></p>
+                    <p className="text-neutral-500 dark:text-neutral-400">Barrel / OAL <span className="text-neutral-800 dark:text-neutral-100">{[weapon.nfaBarrelLength, weapon.nfaOverallLength].filter(Boolean).join(' / ') || '—'}</span></p>
+                  </div>
+                </div>
+              )}
             {/* Maintenance */}
             <div onClick={() => { setMaintenanceInitialTab(undefined); setShowMaintenance(true) }} className={`mt-4 rounded-xl border px-3.5 py-3 cursor-pointer transition-colors ${anyOverdue ? 'border-red-200 dark:border-red-900/60 bg-red-50/60 dark:bg-red-950/25 hover:bg-red-50 dark:hover:bg-red-950/40' : anyDue ? 'border-amber-200 dark:border-amber-900/60 bg-amber-50/60 dark:bg-amber-950/25 hover:bg-amber-50 dark:hover:bg-amber-950/40' : 'border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 hover:bg-neutral-100 dark:hover:bg-neutral-700/60'}`}>
               <div className="flex justify-between items-baseline text-xs mb-2">
@@ -8632,6 +9189,21 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
         </div>
       </div>
 
+      <div id="weapon-documents" className="mb-8">
+        <DocumentSection
+          entityType="weapon"
+          entityId={weaponId}
+          title="Documents"
+          linkedDocs={[
+            ...linkedMountedStampDocs,
+            ...(linkedTrustDoc ? [{ doc: linkedTrustDoc, badge: 'Linked Account Trust', subtitle: 'Account trust' }] : []),
+          ]}
+          confirmDelete={(opts) => confirmDialog({ ...opts, destructive: opts.destructive ?? true })}
+          onDocumentsChanged={() => { void loadWeaponDocs(weapon, accessories) }}
+          defaultCategory={weapon.isNfa ? 'tax_stamp' : 'receipt'}
+        />
+      </div>
+
       {/* History — shots and maintenance, newest first */}
       {(() => {
         const renderTimelineRow = (e: TimelineEvent) => {
@@ -8746,6 +9318,27 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
             const wRes = await apiFetch(`/weapons/${weaponId}`)
             if (wRes.ok) setWeapon(await wRes.json())
           }}
+        />
+      )}
+
+      {stampViewerDoc && (
+        <DocumentViewerModal
+          doc={stampViewerDoc}
+          onClose={() => setStampViewerDoc(null)}
+          onChanged={(updated) => {
+            setWeaponDocs(prev => prev.map(d => d.id === updated.id ? updated : d))
+            setLinkedMountedStampDocs(prev => prev.map(x => x.doc.id === updated.id ? { ...x, doc: updated } : x))
+            setLinkedTrustDoc(prev => prev?.id === updated.id ? updated : prev)
+            setStampViewerDoc(updated)
+          }}
+          onDeleted={(id) => {
+            setWeaponDocs(prev => prev.filter(d => d.id !== id))
+            setLinkedMountedStampDocs(prev => prev.filter(x => x.doc.id !== id))
+            setLinkedTrustDoc(prev => prev?.id === id ? null : prev)
+            setStampViewerDoc(null)
+          }}
+          canEdit={stampViewerDoc.entityType === 'weapon' && stampViewerDoc.entityId === weaponId}
+          confirmDelete={(opts) => confirmDialog({ ...opts, destructive: opts.destructive ?? true })}
         />
       )}
       {showGearModal && (
@@ -11582,8 +12175,8 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
           initialStep={onboardingStep}
           existingWeapons={weapons}
           apiFetch={apiFetch}
-          onClose={() => { setOnboardingStep(null); loadInventory(); loadWeapons(); setTxRefreshKey(k => k + 1) }}
-          onCompleted={() => { setOnboardingStep(null); setOnboardingDismissed(true); loadInventory(); loadWeapons(); setTxRefreshKey(k => k + 1) }}
+          onClose={() => { setOnboardingStep(null); loadInventory(); setTxRefreshKey(k => k + 1) }}
+          onCompleted={() => { setOnboardingStep(null); setOnboardingDismissed(true); loadInventory(); setTxRefreshKey(k => k + 1) }}
         />
       )}
     </div>
