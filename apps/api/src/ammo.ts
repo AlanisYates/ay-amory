@@ -477,8 +477,20 @@ ammo.get('/range-days/:id', async (c) => {
   const weapons = await ammoRepository.listRangeDayWeapons(id)
   const strings = await ammoRepository.listRangeDayStrings(id)
   const gunLoaded = await gunLoadedWithTimestamps(id)
+  const ammoCost = ammoRepository.getRangeDayAmmoCost
+    ? await ammoRepository.getRangeDayAmmoCost(userId, id)
+    : { estimatedAmmoCostCents: null, pricedRounds: 0, ammoCostByType: {} }
 
-  return c.json({ ...session, bag, weapons, strings, gunLoaded })
+  return c.json({
+    ...session,
+    bag,
+    weapons,
+    strings,
+    gunLoaded,
+    estimatedAmmoCostCents: ammoCost.estimatedAmmoCostCents,
+    pricedRounds: ammoCost.pricedRounds,
+    ammoCostByType: ammoCost.ammoCostByType,
+  })
 })
 
 ammo.get('/range-days/:id/transactions', async (c) => {
@@ -721,8 +733,16 @@ ammo.post('/range-days/:id/end', async (c) => {
   }
 
   const endedSession = await ammoRepository.endRangeDaySession(id)
+  const ammoCost = ammoRepository.getRangeDayAmmoCost
+    ? await ammoRepository.getRangeDayAmmoCost(userId, id)
+    : { estimatedAmmoCostCents: null, pricedRounds: 0, ammoCostByType: {} }
 
-  return c.json({ session: endedSession, transaction: tx })
+  return c.json({
+    session: endedSession,
+    transaction: tx,
+    estimatedAmmoCostCents: ammoCost.estimatedAmmoCostCents,
+    pricedRounds: ammoCost.pricedRounds,
+  })
 })
 
 export default ammo

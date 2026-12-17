@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { sign } from 'hono/jwt'
-import { attachRangeDaySummaries, type RangeDaySession } from './ammo-repository'
+import { attachRangeDaySummaries, computeRangeDayAmmoCosts, type RangeDaySession } from './ammo-repository'
 
 const JWT_SECRET = 'dev-secret'
 
@@ -203,5 +203,72 @@ describe('GET /ammo/range-days summaries', () => {
       onSiteSpendCents: 0,
       weapons: [],
     })
+  })
+})
+
+describe('computeRangeDayAmmoCosts (point-in-time moving average)', () => {
+  it('locks earlier range day cost in stone even when cheaper or free rounds are added later', () => {
+    const costs = computeRangeDayAmmoCosts([
+      // Jan 1: Buy 200 rds @ $0.20/rd ($40.00)
+      { transactionId: 1, type: 'acquisition', occurredAt: '2026-01-01T10:00:00Z', price: 4000, rangeDaySessionId: null, ammoTypeId: 1, netQty: 200 },
+      // Jan 10: Range Day 1 — shoot 100 rds -> locked at 100 * $0.20 = $20.00 (100 rds remain @ $0.20)
+      { transactionId: 2, type: 'range_day_shot', occurredAt: '2026-01-10T14:00:00Z', price: null, rangeDaySessionId: 101, ammoTypeId: 1, netQty: -100 },
+      // Feb 1: Receive 100 free rds ($0.00) -> 200 rds on hand worth $20.00 -> new avg = $0.10/rd
+      { transactionId: 3, type: 'acquisition', occurredAt: '2026-02-01T10:00:00Z', price: 0, rangeDaySessionId: null, ammoTypeId: 1, netQty: 100 },
+      // Feb 10: Range Day 2 — shoot 100 rds -> locked at 100 * $0.10 = $10.00
+      { transactionId: 4, type: 'range_day_shot', occurredAt: '2026-02-10T14:00:00Z', price: null, rangeDaySessionId: 102, ammoTypeId: 1, netQty: -100 },
+    ])
+
+    // Session 101 MUST stay $20.00 (2000 cents), untouched by the Feb 1 free ammo
+    expect(costs.get(101)?.estimatedAmmoCostCents).toBe(2000)
+    expect(costs.get(101)?.pricedRounds).toBe(100)
+    expect(costs.get(101)?.ammoCostByType[1]).toEqual({
+      rounds: 100,
+      costCents: 2000,
+      avgCentsPerRound: 20,
+    })
+
+    // Session 102 reflects the new blended average ($0.10/rd * 100 = $10.00)
+    expect(costs.get(102)?.estimatedAmmoCostCents).toBe(1000)
+    expect(costs.get(102)?.pricedRounds).toBe(100)
+    expect(costs.get(102)?.ammoCostByType[1]).toEqual({
+      rounds: 100,
+      costCents: 1000,
+      avgCentsPerRound: 10,
+    })
+  })
+
+  it('resets average cleanly when stock hits zero before a new purchase', () => {
+    const costs = computeRangeDayAmmoCosts([
+      // Buy 100 @ $0.40 ($40), shoot all 100 -> stock is 0
+      { transactionId: 1, type: 'acquisition', occurredAt: '2026-01-01T10:00:00Z', price: 4000, rangeDaySessionId: null, ammoTypeId: 1, netQty: 100 },
+      { transactionId: 2, type: 'range_day_shot', occurredAt: '2026-01-05T10:00:00Z', price: null, rangeDaySessionId: 201, ammoTypeId: 1, netQty: -100 },
+      // Buy 100 @ $0.20 ($20), shoot 50 -> should be $10.00 (not blended with old $0.40)
+      { transactionId: 3, type: 'acquisition', occurredAt: '2026-02-01T10:00:00Z', price: 2000, rangeDaySessionId: null, ammoTypeId: 1, netQty: 100 },
+      { transactionId: 4, type: 'range_day_shot', occurredAt: '2026-02-05T10:00:00Z', price: null, rangeDaySessionId: 202, ammoTypeId: 1, netQty: -50 },
+    ])
+
+    expect(costs.get(201)?.estimatedAmmoCostCents).toBe(4000)
+    expect(costs.get(202)?.estimatedAmmoCostCents).toBe(1000)
+  })
+
+  it('returns null when no priced acquisitions exist and tracks partial pricedRounds cleanly', () => {
+    const costs = computeRangeDayAmmoCosts([
+      // Type 1: unpriced starting stock
+      { transactionId: 1, type: 'acquisition', occurredAt: '2026-01-01T10:00:00Z', price: null, rangeDaySessionId: null, ammoTypeId: 1, netQty: 200 },
+      // Type 2: priced @ $0.50/rd
+      { transactionId: 2, type: 'acquisition', occurredAt: '2026-01-01T10:05:00Z', price: 5000, rangeDaySessionId: null, ammoTypeId: 2, netQty: 100 },
+      // Session 301: only unpriced Type 1 shot -> null cost
+      { transactionId: 3, type: 'range_day_shot', occurredAt: '2026-01-10T10:00:00Z', price: null, rangeDaySessionId: 301, ammoTypeId: 1, netQty: -50 },
+      // Session 302: mixed 50 unpriced Type 1 + 20 priced Type 2 ($10.00)
+      { transactionId: 4, type: 'range_day_shot', occurredAt: '2026-01-12T10:00:00Z', price: null, rangeDaySessionId: 302, ammoTypeId: 1, netQty: -50 },
+      { transactionId: 5, type: 'range_day_shot', occurredAt: '2026-01-12T10:05:00Z', price: null, rangeDaySessionId: 302, ammoTypeId: 2, netQty: -20 },
+    ])
+
+    expect(costs.get(301)?.estimatedAmmoCostCents).toBeNull()
+    expect(costs.get(301)?.pricedRounds).toBe(0)
+
+    expect(costs.get(302)?.estimatedAmmoCostCents).toBe(1000)
+    expect(costs.get(302)?.pricedRounds).toBe(20)
   })
 })

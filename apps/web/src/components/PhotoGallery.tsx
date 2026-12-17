@@ -154,14 +154,14 @@ function PhotoLightbox({
 
   return (
     <div
-      className="fixed inset-0 z-[70] bg-black/85 flex flex-col items-center justify-center p-4"
+      className="fixed inset-0 z-[70] bg-black/85 flex flex-col items-center justify-center p-4 anim-backdrop"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Photo viewer"
     >
       <div
-        className="w-full max-w-3xl bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 overflow-hidden shadow-2xl flex flex-col max-h-[90vh]"
+        className="w-full max-w-3xl bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 overflow-hidden shadow-2xl flex flex-col max-h-[90vh] anim-dialog"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-neutral-200 dark:border-neutral-800 text-xs text-neutral-500 dark:text-neutral-400">

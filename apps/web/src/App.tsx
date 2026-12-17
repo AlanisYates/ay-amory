@@ -56,13 +56,13 @@ function ConfirmProvider({ children }: { children: React.ReactNode }) {
       {children}
       {pending && (
         <div
-          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/50 p-4 anim-backdrop"
           onClick={() => finish(false)}
         >
           <div
             role="dialog"
             aria-modal="true"
-            className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-xl max-w-sm w-full p-5"
+            className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-xl max-w-sm w-full p-5 anim-dialog"
             onClick={e => e.stopPropagation()}
           >
             <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">
@@ -729,14 +729,18 @@ function HistoryRow({ date, chip, title, subtitle, right, expanded, onToggle, ch
         <span className="text-neutral-400 dark:text-neutral-500 shrink-0">{date}</span>
         {chip}
         <span className="ml-auto font-semibold tabular-nums text-right">{right}</span>
-        {onToggle && <span className="text-xs text-neutral-400 dark:text-neutral-500 shrink-0">{expanded ? '▲' : '▼'}</span>}
+        {onToggle && <span className={`text-xs text-neutral-400 dark:text-neutral-500 shrink-0 acc-chev${expanded ? ' open' : ''}`} aria-hidden="true">▾</span>}
       </div>
       <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 truncate">
         <span className="font-medium text-neutral-700 dark:text-neutral-300">{title}</span>
         {subtitle ? <span> · {subtitle}</span> : null}
       </p>
-      {expanded && onToggle && children != null && (
-        <div className="mt-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">{children}</div>
+      {onToggle && children != null && (
+        <div className={`acc-panel${expanded ? ' open' : ''}`}>
+          <div className="acc-panel-inner">
+            <div className="mt-2 pt-2 border-t border-neutral-100 dark:border-neutral-800">{children}</div>
+          </div>
+        </div>
       )}
     </>
   )
@@ -1069,7 +1073,7 @@ function InventoryCards({ inventory, onEmpty, onCaliberClick }: {
 // Quick action form wrapper
 function QuickForm({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) {
   return (
-    <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-6 shadow-sm mt-4">
+    <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-6 shadow-sm mt-4 anim-lift">
       <div className="flex items-center justify-between mb-4">
         <h3 className="font-semibold text-neutral-900 dark:text-neutral-100">{title}</h3>
         <button onClick={onClose} className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 cursor-pointer text-xl leading-none">&times;</button>
@@ -1249,8 +1253,8 @@ function RecapSheet({ title, dateLine, guns, ammoLines, total, busy, error, disa
   onEdit: () => void
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onCancel}>
-      <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-700 p-6 max-w-sm w-full" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop" onClick={onCancel}>
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-2xl border-t sm:border border-neutral-200 dark:border-neutral-700 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 max-w-sm w-full anim-sheet" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-1">
           <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Ready to shoot?</h3>
           <button onClick={onCancel} className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 text-xl leading-none cursor-pointer" aria-label="Cancel">×</button>
@@ -1339,8 +1343,8 @@ function PackRecapSheet({ packId, hasActive, onStarted, onClose, onEdit }: {
   }
   if (detail == null) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-        <div className="bg-white dark:bg-neutral-900 rounded-2xl p-6 text-sm text-neutral-500 dark:text-neutral-400" onClick={e => e.stopPropagation()}>Loading pack…</div>
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 anim-backdrop" onClick={onClose}>
+        <div className="bg-white dark:bg-neutral-900 rounded-2xl p-6 text-sm text-neutral-500 dark:text-neutral-400 anim-dialog" onClick={e => e.stopPropagation()}>Loading pack…</div>
       </div>
     )
   }
@@ -1706,7 +1710,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
                     onChange={e => setNote(e.target.value)}
                     className="w-full px-4 py-3 border border-neutral-300 dark:border-neutral-600 rounded-xl text-base bg-white dark:bg-neutral-900" />
                 </Reveal>
-                <Reveal delay={90}>
+                <Reveal delay={60}>
                   <p className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">2 · Guns</p>
                   <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-3">Tap the weapons you&apos;re bringing. You can add more later on the Weapons tab.</p>
                 {weapons.length === 0 ? (
@@ -1717,7 +1721,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
                       const selected = selectedWeapons.includes(w.id)
                       return (
                         <button type="button" key={w.id} onClick={() => toggleWeapon(w.id)}
-                          className={`text-left rounded-xl border p-4 flex flex-col gap-3 transition-colors cursor-pointer ${
+                          className={`text-left rounded-xl border p-4 flex flex-col gap-3 transition-[colors,transform] active:scale-[0.98] cursor-pointer ${
                             selected ? 'border-black bg-neutral-50 dark:bg-neutral-800 ring-1 ring-black' : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:border-neutral-400'
                           }`}>
                           <div className="flex items-start justify-between gap-2">
@@ -1739,7 +1743,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
                   </div>
                 )}
                 </Reveal>
-                <Reveal delay={180}>
+                <Reveal delay={120}>
                   <p className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">3 · Ammo</p>
                   <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-3">Filtered to the calibers of your guns{selectedWeapons.length === 0 ? ' — pick a gun above to narrow it down' : ''}.</p>
                   <div>
@@ -1771,7 +1775,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
                               </div>
                             </div>
                             {inCart ? (
-                              <div className="flex items-center gap-3" onClick={e => e.stopPropagation()}>
+                              <div className="flex items-center gap-3 anim-lift" onClick={e => e.stopPropagation()}>
                                 <QuickAdd rounds={qty} cap={avail}
                                   onChange={(n) => setAmmoQty(t.id, n)}
                                   onStep={(d) => stepAmmo(t.id, d)}
@@ -1790,7 +1794,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
                 </div>
                 </Reveal>
 
-                <Reveal delay={240}>
+                <Reveal delay={180}>
                   <p className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">4 · Gear, Mags &amp; Essentials</p>
                   <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-3">Pick magazines, rotation gear/holsters, and range essentials to bring.</p>
 
@@ -2021,7 +2025,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
               </div>
             )}
             {step === 2 && (
-              <div className="flex flex-col gap-4">
+              <div key="step-2" className="flex flex-col gap-4 anim-stagger-children">
                 <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4">
                   <div className="flex items-center justify-between mb-1">
                     <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Where to</p>
@@ -2387,9 +2391,9 @@ function PprCalculatorModal({ onClose }: { onClose: () => void }) {
     : `$${ppr.toFixed(4)} / rd · $${(ppr * 1000).toFixed(2)} per 1000`
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-end sm:items-center justify-center z-50 p-4"
+    <div className="fixed inset-0 bg-black/40 flex items-end sm:items-center justify-center z-50 p-0 sm:p-4 anim-backdrop"
       onClick={onClose}>
-      <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl max-w-sm w-full p-6"
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl shadow-xl max-w-sm w-full p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 anim-sheet"
         onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-lg font-semibold">Price per Round</h3>
@@ -2423,7 +2427,7 @@ function fmtDuration(ms: number): string {
 // Day-complete summary (openGym FinishSummary): locked sheet after the end
 // POST lands — duration/fired/guns/returned tiles, caliber bars, per-gun
 // today + lifetime rows, then Nice! back to the dashboard.
-function DayCompleteSheet({ note, startedAt, endedAt, strings, weapons, ammoTypes, bag, totals, onDone }: {
+function DayCompleteSheet({ note, startedAt, endedAt, strings, weapons, ammoTypes, bag, totals, estimatedAmmoCostCents, pricedRounds, onDone }: {
   note: string | null
   startedAt: string | null
   endedAt: string
@@ -2432,6 +2436,8 @@ function DayCompleteSheet({ note, startedAt, endedAt, strings, weapons, ammoType
   ammoTypes: AmmoType[]
   bag: BagItem[]
   totals: Record<number, number>
+  estimatedAmmoCostCents?: number | null
+  pricedRounds?: number
   onDone: () => void
 }) {
   const typeById = new Map(ammoTypes.map(t => [t.id, t]))
@@ -2455,8 +2461,8 @@ function DayCompleteSheet({ note, startedAt, endedAt, strings, weapons, ammoType
   const maxCal = Math.max(...byCaliber.map(([, n]) => n), 1)
   const when = new Date(endedAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white dark:bg-neutral-900 rounded-2xl border border-neutral-200 dark:border-neutral-700 p-6 max-w-sm w-full max-h-[90vh] overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop">
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-2xl border-t sm:border border-neutral-200 dark:border-neutral-700 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 max-w-sm w-full max-h-[90vh] overflow-y-auto anim-sheet">
         <div className="text-center">
           <div className="flex justify-center text-green-700 dark:text-green-400"><TabIcon name="range" size={44} /></div>
           <h3 className="text-lg font-semibold mt-2">Range day complete!</h3>
@@ -2475,6 +2481,33 @@ function DayCompleteSheet({ note, startedAt, endedAt, strings, weapons, ammoType
             </div>
           ))}
         </div>
+        {estimatedAmmoCostCents != null && (
+          <div className="mt-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-1.5">
+              <p className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">Est. ammo cost</p>
+              <span className="relative inline-flex items-center group">
+                <button
+                  type="button"
+                  aria-label="How estimated ammo cost is calculated"
+                  className="inline-flex items-center justify-center w-4 h-4 rounded-full border border-neutral-300 dark:border-neutral-600 text-[10px] font-bold text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-200 hover:border-neutral-400 cursor-help focus:outline-none focus:ring-2 focus:ring-neutral-400/40"
+                >
+                  i
+                </button>
+                <span
+                  role="tooltip"
+                  className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 w-52 rounded-lg bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] leading-snug font-normal normal-case tracking-normal px-2.5 py-2 shadow-lg z-20"
+                >
+                  {pricedRounds != null && pricedRounds < totalFired
+                    ? `Locked at your average round cost when shot (${pricedRounds.toLocaleString()} of ${totalFired.toLocaleString()} rds had pricing). Later purchases won't change this.`
+                    : 'Locked at your average round cost when shot. Adding cheaper or free rounds later won’t change this.'}
+                </span>
+              </span>
+            </div>
+            <p className="text-lg font-bold tabular-nums text-neutral-900 dark:text-neutral-100">
+              ~${(estimatedAmmoCostCents / 100).toFixed(2)}
+            </p>
+          </div>
+        )}
         {byCaliber.length > 0 && (
           <div className="mt-4">
             <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-1.5">What you just shot</p>
@@ -2601,8 +2634,8 @@ function ConfirmEndModal({ bag, strings, weapons, ammoTypes, rangeGear, onConfir
   }
 
   return (
-    <div className="fixed inset-0 bg-black/40 flex items-center justify-center z-50 p-4">
-      <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto p-6">
+    <div className="fixed inset-0 bg-black/40 flex items-end sm:items-center justify-center z-50 p-0 sm:p-4 anim-backdrop">
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl shadow-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 anim-sheet">
         <h3 className="text-lg font-semibold mb-1">End Range Day</h3>
         <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-3">
           Any ammo left in the bag (<span className="font-semibold">{leftover}</span> rounds) will be returned to storage.
@@ -3456,8 +3489,8 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
       )}
     </div>
     {showEndDialog && (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-        <div className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 p-5 max-w-sm w-full">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 anim-backdrop">
+        <div className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 p-5 max-w-sm w-full anim-dialog">
           <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">End round?</h3>
           <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-2">You have <span className="font-semibold">{remainingTotal}</span> round(s) still in {weapon.name}. Return them to your bag?</p>
           {remainingEntries.length > 0 && (
@@ -3601,8 +3634,8 @@ function AddAmmoModal({ ammoTypes, caption, onSubmit, onClose, allowNew = true }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 p-6 max-w-sm w-full">
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop">
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 max-w-sm w-full max-h-[90vh] overflow-y-auto anim-sheet">
         <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Add Ammo</h3>
         <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1">{caption}</p>
 
@@ -3797,7 +3830,12 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
   const [ammoTypes, setAmmoTypes] = useState<AmmoType[]>(initialAmmoTypes)
 
   const [showEndModal, setShowEndModal] = useState(false)
-  const [completeData, setCompleteData] = useState<{ endedAt: string; totals: Record<number, number> } | null>(null)
+  const [completeData, setCompleteData] = useState<{
+    endedAt: string
+    totals: Record<number, number>
+    estimatedAmmoCostCents?: number | null
+    pricedRounds?: number
+  } | null>(null)
   const [showAcquire, setShowAcquire] = useState(false)
   const [bagOpen, setBagOpen] = useState(false)
   const [gearOpen, setGearOpen] = useState(false)
@@ -4107,7 +4145,12 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
     try { localStorage.removeItem(lastLoadKey) } catch { /* ignore */ }
     try { localStorage.removeItem(activeTargetKey) } catch { /* ignore */ }
     setShowEndModal(false)
-    setCompleteData({ endedAt, totals })
+    setCompleteData({
+      endedAt,
+      totals,
+      estimatedAmmoCostCents: body?.estimatedAmmoCostCents ?? null,
+      pricedRounds: body?.pricedRounds ?? 0,
+    })
   }
 
   return (
@@ -4128,6 +4171,8 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
           ammoTypes={ammoTypes}
           bag={bag}
           totals={completeData.totals}
+          estimatedAmmoCostCents={completeData.estimatedAmmoCostCents}
+          pricedRounds={completeData.pricedRounds}
           onDone={onSessionEnd}
         />
       )}
@@ -5283,12 +5328,12 @@ function CaliberDetailView({ group, refreshKey = 0, onBack, onWeaponClick, onCha
   if (viewingItemId != null) {
     const liveItem = group.items.find(i => i.id === viewingItemId) ?? null
     if (liveItem) {
-    return <AmmoTypeDetailView item={liveItem} refreshKey={refreshKey} onBack={() => onViewItem?.(null)} onWeaponClick={onWeaponClick} onChanged={onChanged} />
+    return <div key={`ammo-type-${liveItem.id}`} className="anim-push"><AmmoTypeDetailView item={liveItem} refreshKey={refreshKey} onBack={() => onViewItem?.(null)} onWeaponClick={onWeaponClick} onChanged={onChanged} /></div>
     }
   }
 
   return (
-    <div>
+    <div className="anim-stagger-children">
       {/* Back */}
       <div className="flex items-center gap-3 mb-6">
         <button
@@ -5390,8 +5435,8 @@ function CaliberDetailView({ group, refreshKey = 0, onBack, onWeaponClick, onCha
       </div>
 
       {showAddType && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={() => setShowAddType(false)}>
-          <div className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-xl p-6 max-w-sm w-full" onClick={e => e.stopPropagation()}>
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop" onClick={() => setShowAddType(false)}>
+          <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 shadow-xl p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 max-w-sm w-full anim-sheet" onClick={e => e.stopPropagation()}>
             <div className="flex items-center justify-between mb-4">
               <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Add {group.caliber} type</h3>
               <button onClick={() => setShowAddType(false)} className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 text-xl leading-none cursor-pointer" aria-label="Close">&times;</button>
@@ -5534,11 +5579,11 @@ function WeaponFormModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop"
       onClick={() => { if (!busy) onClose() }}
     >
       <div
-        className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto"
+        className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet"
         onClick={e => e.stopPropagation()}
       >
         <div className="p-5">
@@ -6056,8 +6101,8 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop" onClick={onClose}>
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet" onClick={e => e.stopPropagation()}>
         <div className="p-5">
           {/* Header */}
           <div className="flex items-start justify-between gap-3">
@@ -6714,8 +6759,8 @@ function SafeAccessoryModal({
   onClose: () => void
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop" onClick={onClose}>
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet" onClick={e => e.stopPropagation()}>
         <div className="p-5">
           <div className="flex items-start justify-between gap-3 mb-4">
             <div>
@@ -6966,8 +7011,8 @@ function GearModal({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
-      <div className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop" onClick={onClose}>
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet" onClick={e => e.stopPropagation()}>
         <div className="p-5">
           {/* Header */}
           <div className="flex items-start justify-between gap-3">
@@ -6999,7 +7044,7 @@ function GearModal({
           </div>
 
           {activeTab === 'magazines' ? (
-            <div className="mt-4 flex flex-col gap-3">
+            <div key="magazines" className="mt-4 flex flex-col gap-3 anim-lift">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Magazine Sets</p>
                 <button
@@ -7023,7 +7068,7 @@ function GearModal({
               </div>
 
               {showAddMag && (
-                <form onSubmit={(e) => submitMag(e)} className="rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/70 p-3.5 flex flex-col gap-2.5">
+                <form onSubmit={(e) => submitMag(e)} className="rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/70 p-3.5 flex flex-col gap-2.5 anim-lift">
                   {magErr && <p className="text-xs text-red-500">{magErr}</p>}
                   <div className="grid grid-cols-2 gap-2.5">
                     <label className="text-xs text-neutral-500 dark:text-neutral-400">
@@ -7166,7 +7211,7 @@ function GearModal({
               )}
             </div>
           ) : (
-            <div className="mt-4 flex flex-col gap-4">
+            <div key="gear" className="mt-4 flex flex-col gap-4 anim-lift">
               <div className="flex items-center justify-between">
                 <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
                   Mounted Gear ({mountedAccessories.length})
@@ -7185,7 +7230,7 @@ function GearModal({
               </div>
 
               {showAddGear && (
-                <div className="flex flex-col gap-2">
+                <div className="flex flex-col gap-2 anim-lift">
                   {unassignedAccessories.length > 0 && (
                     <div className="flex gap-1.5 text-xs">
                       <button
@@ -7504,7 +7549,7 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
   }
 
   return (
-    <div>
+    <div className="anim-stagger-children">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Your Weapons</h3>
         <button onClick={() => setWeaponModal({ mode: 'create' })}
@@ -8088,6 +8133,9 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
   // Gear & Magazines modal state
   const [showGearModal, setShowGearModal] = useState(false)
   const [gearModalTab, setGearModalTab] = useState<'magazines' | 'gear' | undefined>(undefined)
+  const [showAllHistory, setShowAllHistory] = useState(false)
+
+  useEffect(() => { setShowAllHistory(false) }, [weaponId])
 
   const loadGear = useCallback(async () => {
     const gRes = await apiFetch('/weapons/gear-summary')
@@ -8192,7 +8240,16 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
     }))
   }, [history])
 
-  if (loading) return <p className="text-neutral-400 dark:text-neutral-500 text-sm">Loading weapon…</p>
+  if (loading) return (
+    <div className="space-y-4" aria-label="Loading weapon">
+      <div className="h-5 w-16 rounded bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
+      <div className="h-44 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div className="md:col-span-2 h-40 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
+        <div className="h-40 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
+      </div>
+    </div>
+  )
   if (!weapon) return (
     <div>
       <button onClick={onBack} className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer transition-colors">← Back</button>
@@ -8231,7 +8288,7 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
   })()
 
   return (
-    <div>
+    <div key={`weapon-loaded-${weaponId}`} className="anim-stagger-children">
       {/* Back */}
       <div className="flex items-center gap-3 mb-6">
         <button
@@ -8576,45 +8633,89 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
       </div>
 
       {/* History — shots and maintenance, newest first */}
-      <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-3">
-        History
-      </h3>
-      {timeline.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-neutral-200 dark:border-neutral-700 p-8 text-center">
-          <p className="text-neutral-400 dark:text-neutral-500 text-sm">No history yet — shots and maintenance will appear here.</p>
-        </div>
-      ) : (
-        <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden shadow-sm divide-y divide-neutral-100 dark:divide-neutral-800">
-          {timeline.map(e => {
-            const date = new Date(e.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-            return e.kind === 'shot' ? (
-              <HistoryRow key={e.id}
-                date={date}
-                chip={<span className="text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap bg-neutral-800 text-white">SHOT</span>}
-                title={e.ammoName}
-                subtitle={e.sessionNote ?? undefined}
-                right={`${e.rounds.toLocaleString()} rds`}
-              />
-            ) : e.kind === 'maintenance' ? (
-              <HistoryRow key={e.id}
-                date={date}
-                chip={<span className="text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap bg-blue-600 text-white">{formatMaintenanceChip(e.title)}</span>}
-                title={`@ ${e.roundCount.toLocaleString()} rds`}
-                subtitle={e.note ?? undefined}
-                right=""
-              />
+      {(() => {
+        const renderTimelineRow = (e: TimelineEvent) => {
+          const date = new Date(e.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+          return e.kind === 'shot' ? (
+            <HistoryRow key={e.id}
+              date={date}
+              chip={<span className="text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap bg-neutral-800 text-white">SHOT</span>}
+              title={e.ammoName}
+              subtitle={e.sessionNote ?? undefined}
+              right={`${e.rounds.toLocaleString()} rds`}
+            />
+          ) : e.kind === 'maintenance' ? (
+            <HistoryRow key={e.id}
+              date={date}
+              chip={<span className="text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap bg-blue-600 text-white">{formatMaintenanceChip(e.title)}</span>}
+              title={`@ ${e.roundCount.toLocaleString()} rds`}
+              subtitle={e.note ?? undefined}
+              right=""
+            />
+          ) : (
+            <HistoryRow key={e.id}
+              date={date}
+              chip={<span className="text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">ADDED</span>}
+              title="Added to armory"
+              subtitle={e.initialRounds > 0 ? `Starting at ${e.initialRounds.toLocaleString()} prior rds` : undefined}
+              right=""
+            />
+          )
+        }
+        const firstFive = timeline.slice(0, 5)
+        const extraRows = timeline.slice(5)
+        return (
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
+                History{timeline.length > 0 ? ` · ${timeline.length}` : ''}
+              </h3>
+              {extraRows.length > 0 && (
+                <button
+                  type="button"
+                  onClick={() => setShowAllHistory(v => !v)}
+                  aria-expanded={showAllHistory}
+                  className="inline-flex items-center gap-1 text-xs font-medium text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 cursor-pointer transition-colors"
+                >
+                  <span>{showAllHistory ? 'Show less' : `Show all (${timeline.length})`}</span>
+                  <span className={`acc-chev${showAllHistory ? ' open' : ''}`} aria-hidden="true">▾</span>
+                </button>
+              )}
+            </div>
+            {timeline.length === 0 ? (
+              <div className="rounded-xl border border-dashed border-neutral-200 dark:border-neutral-700 p-8 text-center">
+                <p className="text-neutral-400 dark:text-neutral-500 text-sm">No history yet — shots and maintenance will appear here.</p>
+              </div>
             ) : (
-              <HistoryRow key={e.id}
-                date={date}
-                chip={<span className="text-xs px-2 py-0.5 rounded-full font-medium whitespace-nowrap bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">ADDED</span>}
-                title="Added to armory"
-                subtitle={e.initialRounds > 0 ? `Starting at ${e.initialRounds.toLocaleString()} prior rds` : undefined}
-                right=""
-              />
-            )
-          })}
-        </div>
-      )}
+              <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 overflow-hidden shadow-sm">
+                <div className="divide-y divide-neutral-100 dark:divide-neutral-800">
+                  {firstFive.map(renderTimelineRow)}
+                </div>
+                {extraRows.length > 0 && (
+                  <>
+                    <div className={`acc-panel${showAllHistory ? ' open' : ''}`}>
+                      <div className="acc-panel-inner">
+                        <div className="divide-y divide-neutral-100 dark:divide-neutral-800 border-t border-neutral-100 dark:border-neutral-800">
+                          {extraRows.map(renderTimelineRow)}
+                        </div>
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setShowAllHistory(v => !v)}
+                      aria-expanded={showAllHistory}
+                      className="w-full py-2.5 px-4 border-t border-neutral-100 dark:border-neutral-800 bg-neutral-50/70 dark:bg-neutral-800/40 hover:bg-neutral-100/80 dark:hover:bg-neutral-800 text-xs font-medium text-neutral-600 dark:text-neutral-300 flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
+                    >
+                      <span>{showAllHistory ? 'Show less' : `Show ${extraRows.length} more`}</span>
+                      <span className={`acc-chev${showAllHistory ? ' open' : ''}`} aria-hidden="true">▾</span>
+                    </button>
+                  </>
+                )}
+              </div>
+            )}
+          </div>
+        )
+      })()}
 
       {editing && (
         <WeaponFormModal
@@ -8663,9 +8764,9 @@ function WeaponDetailView({ weaponId, weapons = [], onBack, onRefresh }: {
         />
       )}
       {showDeleteConfirm && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4 anim-backdrop"
           onClick={() => setShowDeleteConfirm(false)}>
-          <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl max-w-sm w-full p-6"
+          <div className="bg-white dark:bg-neutral-900 rounded-xl shadow-xl max-w-sm w-full p-6 anim-dialog"
             onClick={e => e.stopPropagation()}>
             <h3 className="text-lg font-semibold">Delete {weapon.name}?</h3>
             <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-2">
@@ -9038,7 +9139,7 @@ function InventoryDashboard({ inventory, ammoTypes, weapons, totals, maintenance
   )
 
   return (
-    <div>
+    <div className="anim-stagger-children">
       {activeSession && (
         <div className="mb-4">
           <LiveRangeCard session={activeSession} onResume={onResume} />
@@ -9054,12 +9155,12 @@ function InventoryDashboard({ inventory, ammoTypes, weapons, totals, maintenance
 
       <div className="grid grid-cols-2 gap-2 mb-3">
         <button type="button" onClick={onViewAmmo}
-          className="flex flex-col items-center justify-center text-center rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 hover:border-neutral-400 hover:shadow-sm transition-all cursor-pointer">
+          className="flex flex-col items-center justify-center text-center rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 hover:border-neutral-400 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer">
           <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Rounds</p>
           <p className="text-2xl font-bold tabular-nums leading-none mt-1">{totalRounds >= 1000 ? `${(totalRounds / 1000).toFixed(1).replace(/\.0$/, '')}k` : `${totalRounds}`}</p>
         </button>
         <button type="button" onClick={onViewWeapons}
-          className="flex flex-col items-center justify-center text-center rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 hover:border-neutral-400 hover:shadow-sm transition-all cursor-pointer">
+          className="flex flex-col items-center justify-center text-center rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 hover:border-neutral-400 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer">
           <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Guns</p>
           <div className="flex items-center justify-center gap-2 mt-1">
             <p className="text-2xl font-bold tabular-nums leading-none">{weapons.length}</p>
@@ -9154,8 +9255,8 @@ function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: 
   const typeById = useMemo(() => new Map(ammoTypes.map(t => [t.id, t])), [ammoTypes])
 
   if (loading) return (
-    <div>
-      <div className="flex items-center gap-3 mb-6">
+    <div className="space-y-4" aria-label="Loading session">
+      <div className="flex items-center gap-3 mb-2">
         <button
           type="button"
           onClick={onBack}
@@ -9164,9 +9265,8 @@ function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: 
           ← Range Days
         </button>
       </div>
-      <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-6 text-sm text-neutral-500 dark:text-neutral-400">
-        Loading session…
-      </div>
+      <div className="h-32 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
+      <div className="h-44 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
     </div>
   )
 
@@ -9202,6 +9302,9 @@ function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: 
   const weaponBreakdown = [...byWeapon.entries()].sort((a, b) => b[1] - a[1])
   const ammoBreakdown = [...byAmmo.entries()].sort((a, b) => b[1] - a[1])
   const sessionCostCents = txs.filter((t: any) => t.rangeDaySessionId === sessionId && t.price != null).reduce((s: number, t: any) => s + t.price, 0)
+  const estimatedAmmoCostCents: number | null = detail.estimatedAmmoCostCents ?? null
+  const pricedRounds: number = Number(detail.pricedRounds ?? 0)
+  const ammoCostByType: Record<number, { rounds: number; costCents: number | null; avgCentsPerRound: number | null }> = detail.ammoCostByType ?? {}
   const acquired = txs.filter((t: any) => t.type === 'acquisition' && t.rangeDaySessionId === sessionId)
   const bag: any[] = detail.bag ?? []
 
@@ -9223,7 +9326,7 @@ function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: 
     : 'Clock starts on Start range day'
 
   return (
-    <div>
+    <div key={`session-loaded-${sessionId}`} className="anim-stagger-children">
       {/* Back */}
       <div className="flex items-center gap-3 mb-6">
         <button
@@ -9253,7 +9356,7 @@ function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: 
           </span>
         </div>
 
-        <div className="grid grid-cols-3 gap-3 mt-5">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
           <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 px-3.5 py-3">
             <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Rounds fired</p>
             <p className="text-2xl font-bold tabular-nums mt-0.5 text-neutral-900 dark:text-neutral-100">{totalFired.toLocaleString()}</p>
@@ -9261,6 +9364,31 @@ function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: 
           <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 px-3.5 py-3">
             <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Weapons</p>
             <p className="text-2xl font-bold tabular-nums mt-0.5 text-neutral-900 dark:text-neutral-100">{detail.weapons?.length ?? 0}</p>
+          </div>
+          <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 px-3.5 py-3">
+            <div className="flex items-center gap-1.5">
+              <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Est. ammo cost</p>
+              <span className="relative inline-flex items-center group">
+                <button
+                  type="button"
+                  aria-label="How estimated ammo cost is calculated"
+                  className="inline-flex items-center justify-center w-3.5 h-3.5 rounded-full border border-neutral-300 dark:border-neutral-600 text-[9px] font-bold leading-none text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-200 hover:border-neutral-400 cursor-help focus:outline-none focus:ring-2 focus:ring-neutral-400/40"
+                >
+                  i
+                </button>
+                <span
+                  role="tooltip"
+                  className="pointer-events-none opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity duration-150 absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 w-52 rounded-lg bg-neutral-900 dark:bg-neutral-100 text-white dark:text-neutral-900 text-[11px] leading-snug font-normal normal-case tracking-normal px-2.5 py-2 shadow-lg z-20"
+                >
+                  {estimatedAmmoCostCents != null && pricedRounds < totalFired
+                    ? `Locked at your average round cost when shot (${pricedRounds.toLocaleString()} of ${totalFired.toLocaleString()} rds priced). Later purchases won't change this.`
+                    : 'Locked at your average round cost when shot. Adding cheaper or free rounds later won’t change this.'}
+                </span>
+              </span>
+            </div>
+            <p className="text-2xl font-bold tabular-nums mt-0.5 text-neutral-900 dark:text-neutral-100">
+              {estimatedAmmoCostCents != null ? `~$${(estimatedAmmoCostCents / 100).toFixed(2)}` : '—'}
+            </p>
           </div>
           <div className="rounded-lg bg-neutral-50 dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 px-3.5 py-3">
             <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">On-site cost</p>
@@ -9329,6 +9457,7 @@ function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: 
                 {ammoBreakdown.map(([aid, rds], idx) => {
                   const t = typeById.get(aid)
                   const pct = totalFired > 0 ? Math.round((rds / totalFired) * 100) : 0
+                  const cInfo = ammoCostByType[aid]
                   return (
                     <div key={aid}>
                       <div className="flex items-baseline justify-between gap-2 text-sm mb-1">
@@ -9337,7 +9466,15 @@ function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: 
                           {t?.caliber ? <span className="text-xs text-neutral-400 dark:text-neutral-500 font-normal"> · {t.caliber}</span> : null}
                         </span>
                         <span className="text-xs font-semibold tabular-nums text-neutral-700 dark:text-neutral-300 shrink-0">
-                          {rds.toLocaleString()} rds <span className="text-neutral-400 dark:text-neutral-500 font-normal">({pct}%)</span>
+                          {rds.toLocaleString()} rds
+                          {cInfo?.costCents != null ? (
+                            <span className="text-neutral-500 dark:text-neutral-400 font-normal">
+                              {' '}· ~${(cInfo.costCents / 100).toFixed(2)}
+                              {cInfo.avgCentsPerRound != null ? ` ($${(cInfo.avgCentsPerRound / 100).toFixed(2)}/rd)` : ''}
+                            </span>
+                          ) : (
+                            <span className="text-neutral-400 dark:text-neutral-500 font-normal"> ({pct}%)</span>
+                          )}
                         </span>
                       </div>
                       <div className="h-2 rounded-full bg-neutral-100 dark:bg-neutral-800 overflow-hidden">
@@ -9630,9 +9767,9 @@ function PackingChecklistModal({
   const pct = total > 0 ? Math.round((packed / total) * 100) : 0
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop" onClick={onClose}>
       <div
-        className="bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto"
+        className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet"
         onClick={e => e.stopPropagation()}
       >
         <div className="p-5 space-y-4">
@@ -9954,12 +10091,12 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
     return groups
   }, [filteredPast])
 
-  if (viewingId != null) return <RangeDayDetailView sessionId={viewingId} onBack={() => setViewingId(null)} />
+  if (viewingId != null) return <div key={`range-day-${viewingId}`} className="anim-push"><RangeDayDetailView sessionId={viewingId} onBack={() => setViewingId(null)} /></div>
 
   const hasFilters = searchQuery.trim() !== '' || weaponFilter !== ''
 
   return (
-    <div>
+    <div className="anim-stagger-children">
       {staged.length > 0 && (
         <div className="mb-6 space-y-3">
           {staged.map((s: any) => {
@@ -10200,6 +10337,7 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
                   const sessionWeapons: { id: number; name: string; caliber: string }[] = s.weapons ?? []
                   const totalRounds = Number(s.totalRounds ?? 0)
                   const onSiteSpendCents = Number(s.onSiteSpendCents ?? 0)
+                  const estimatedAmmoCostCents: number | null = s.estimatedAmmoCostCents != null ? Number(s.estimatedAmmoCostCents) : null
                   return (
                     <button
                       key={s.id}
@@ -10210,7 +10348,7 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 truncate">{headline}</p>
                         <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 tabular-nums">{dateShort} · {duration}</p>
-                        {(sessionWeapons.length > 0 || onSiteSpendCents > 0) && (
+                        {(sessionWeapons.length > 0 || onSiteSpendCents > 0 || estimatedAmmoCostCents != null) && (
                           <div className="flex flex-wrap items-center gap-1.5 mt-2">
                             {sessionWeapons.map(w => (
                               <span
@@ -10220,6 +10358,14 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
                                 {w.name}
                               </span>
                             ))}
+                            {estimatedAmmoCostCents != null && (
+                              <span
+                                title="Estimated ammo cost locked at your average cost per round when fired"
+                                className="text-[11px] px-2 py-0.5 rounded-full bg-amber-50 dark:bg-amber-950/40 text-amber-800 dark:text-amber-300 border border-amber-200/70 dark:border-amber-900/60 tabular-nums font-medium"
+                              >
+                                ~${(estimatedAmmoCostCents / 100).toFixed(2)} ammo
+                              </span>
+                            )}
                             {onSiteSpendCents > 0 && (
                               <span className="text-[11px] px-2 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/40 text-emerald-700 dark:text-emerald-300 border border-emerald-200/70 dark:border-emerald-900/60 tabular-nums font-medium">
                                 ${(onSiteSpendCents / 100).toFixed(2)} on-site
@@ -10992,7 +11138,18 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
     <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950">
       <header className="border-b border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 sticky top-0 z-10">
         <div className="mx-auto max-w-6xl flex items-center justify-between px-6 h-16">
-          <h1 className="text-xl font-bold tracking-tight">ay-armory</h1>
+          <button
+            type="button"
+            onClick={() => {
+              setActiveAction(null)
+              go({ tab: 'home', caliber: null, weaponId: null, ammoId: null })
+              window.scrollTo({ top: 0, behavior: 'smooth' })
+            }}
+            className="text-xl font-bold tracking-tight cursor-pointer hover:opacity-75 active:scale-[0.98] transition-[opacity,transform]"
+            aria-label="Go to Home"
+          >
+            ay-armory
+          </button>
           <div className="flex items-center gap-2">
             <span className="text-sm text-neutral-500 dark:text-neutral-400 hidden sm:inline">{user.email}</span>
             <button onClick={() => go({ tab: 'tools', caliber: null, weaponId: null, ammoId: null })} title="Training & Armory Tools"
@@ -11050,26 +11207,40 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
 
         {tab === 'home' && (
           viewingWeapon ? (
-            <WeaponDetailView
-              weaponId={viewingWeapon.id}
-              weapons={weapons}
-              onBack={() => go({ weaponId: null })}
-              onRefresh={loadInventory}
-            />
+            <div key={`weapon-${viewingWeapon.id}`} className="anim-push">
+              <WeaponDetailView
+                weaponId={viewingWeapon.id}
+                weapons={weapons}
+                onBack={() => go({ weaponId: null })}
+                onRefresh={loadInventory}
+              />
+            </div>
           ) : viewingCaliber ? (
-            <CaliberDetailView
-              group={viewingCaliber}
-              refreshKey={txRefreshKey}
-              onChanged={handleActionSuccess}
-              onBack={() => go({ caliber: null, ammoId: null })}
-              onWeaponClick={id => go({ weaponId: id })}
-              viewingItemId={viewingAmmoId}
-              onViewItem={(id: number | null) => go({ ammoId: id })}
-            />
+            <div key={`caliber-${viewingCaliber.caliber}`} className="anim-push">
+              <CaliberDetailView
+                group={viewingCaliber}
+                refreshKey={txRefreshKey}
+                onChanged={handleActionSuccess}
+                onBack={() => go({ caliber: null, ammoId: null })}
+                onWeaponClick={id => go({ weaponId: id })}
+                viewingItemId={viewingAmmoId}
+                onViewItem={(id: number | null) => go({ ammoId: id })}
+              />
+            </div>
           ) : inventoryLoading ? (
-            <p className="text-neutral-400 dark:text-neutral-500 text-sm">Loading inventory...</p>
+            <div className="space-y-3" aria-label="Loading inventory">
+              <div className="grid grid-cols-2 gap-2">
+                <div className="h-[76px] rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
+                <div className="h-[76px] rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
+              </div>
+              <div className="h-36 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
+              <div className="grid grid-cols-2 gap-2">
+                <div className="h-24 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
+                <div className="h-24 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
+              </div>
+            </div>
           ) : (
-            <>
+            <div key="home">
               {!onboardingDismissed && (
                 <OnboardingHomeCard
                   weaponsCount={weapons.length}
@@ -11102,23 +11273,25 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
                 onViewAmmo={() => go({ tab: 'ammo', caliber: null, weaponId: null, ammoId: null })}
                 onViewWeapons={() => go({ tab: 'guns', caliber: null, weaponId: null, ammoId: null })}
               />
-            </>
+            </div>
           )
         )}
 
         {tab === 'ammo' && (
           viewingCaliber ? (
-            <CaliberDetailView
-              group={viewingCaliber}
-              refreshKey={txRefreshKey}
-              onChanged={handleActionSuccess}
-              onBack={() => go({ caliber: null, ammoId: null })}
-              onWeaponClick={id => go({ weaponId: id })}
-              viewingItemId={viewingAmmoId}
-              onViewItem={(id: number | null) => go({ ammoId: id })}
-            />
+            <div key={`caliber-${viewingCaliber.caliber}`} className="anim-push">
+              <CaliberDetailView
+                group={viewingCaliber}
+                refreshKey={txRefreshKey}
+                onChanged={handleActionSuccess}
+                onBack={() => go({ caliber: null, ammoId: null })}
+                onWeaponClick={id => go({ weaponId: id })}
+                viewingItemId={viewingAmmoId}
+                onViewItem={(id: number | null) => go({ ammoId: id })}
+              />
+            </div>
           ) : (
-            <div>
+            <div key="ammo" className="anim-stagger-children">
               <div className="flex items-center justify-between mb-4">
                 <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Your Ammo</h3>
                 <button
@@ -11139,7 +11312,11 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
                 </div>
               )}
               {inventoryLoading ? (
-                <p className="text-neutral-400 dark:text-neutral-500 text-sm">Loading inventory...</p>
+                <div className="grid grid-cols-2 md:grid-cols-3 gap-4" aria-label="Loading inventory">
+                  <div className="h-36 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
+                  <div className="h-36 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
+                  <div className="h-36 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse hidden md:block" />
+                </div>
               ) : inventory.length === 0 ? (
                 <>
                   <div className="rounded-xl border border-dashed border-neutral-300 dark:border-neutral-600 p-10 text-center">
@@ -11348,19 +11525,21 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
 
         {tab === 'guns' && (
           viewingWeapon ? (
-            <WeaponDetailView
-              weaponId={viewingWeapon.id}
-              weapons={weapons}
-              onBack={() => go({ weaponId: null })}
-              onRefresh={loadInventory}
-            />
+            <div key={`weapon-${viewingWeapon.id}`} className="anim-push">
+              <WeaponDetailView
+                weaponId={viewingWeapon.id}
+                weapons={weapons}
+                onBack={() => go({ weaponId: null })}
+                onRefresh={loadInventory}
+              />
+            </div>
           ) : (
-            <WeaponManager weapons={weapons} onRefresh={loadInventory} onWeaponClick={id => go({ weaponId: id })} />
+            <WeaponManager key="guns" weapons={weapons} onRefresh={loadInventory} onWeaponClick={id => go({ weaponId: id })} />
           )
         )}
 
         {tab === 'range' && (
-          <div className="flex flex-col gap-10">
+          <div key="range" className="flex flex-col gap-10 anim-stagger-children">
             <section>
               <RangeDaysTab onPack={onPackRangeDay} onEdit={onEditStaged} onRecap={setRecapPackId} hasActive={activeSession != null} refreshKey={txRefreshKey} onChanged={() => setTxRefreshKey(k => k + 1)} />
             </section>
@@ -11372,14 +11551,14 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
         )}
 
         {tab === 'backup' && (
-          <div>
+          <div key="backup" className="anim-push">
             <button onClick={() => go({ tab: 'home', caliber: null, weaponId: null, ammoId: null })} className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer mb-4">← Back to Home</button>
             <ExportImportTab onImported={loadInventory} />
           </div>
         )}
 
         {tab === 'tools' && (
-          <div>
+          <div key="tools" className="anim-push">
             <button onClick={() => go({ tab: 'home', caliber: null, weaponId: null, ammoId: null })} className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer mb-4">← Back to Home</button>
             <ToolsHub
               onOpenPpr={() => setShowPpr(true)}
