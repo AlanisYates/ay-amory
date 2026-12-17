@@ -301,6 +301,9 @@ export function DocumentUploadModal({
   const [documentDate, setDocumentDate] = useState('')
   const [expiresAt, setExpiresAt] = useState('')
   const [notes, setNotes] = useState('')
+  const [showInRangeWallet, setShowInRangeWallet] = useState<boolean>(
+    defaultCategory === 'trust' || defaultCategory === 'transport_5320',
+  )
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const inputRef = useRef<HTMLInputElement>(null)
@@ -311,10 +314,19 @@ export function DocumentUploadModal({
     return () => window.removeEventListener('keydown', onKey)
   }, [busy, onClose])
 
+  useEffect(() => {
+    if (category === 'permit') setShowInRangeWallet(false)
+    if (category === 'trust' || category === 'transport_5320') setShowInRangeWallet(true)
+  }, [category])
+
   const onPick = (f: File | null) => {
     setFile(f)
     if (f && !title) setTitle(fileStem(f.name))
   }
+
+  const isUserEft = entityType === 'user' && category === 'eft_fingerprints'
+  const showRangeWalletToggle =
+    entityType === 'user' && (category === 'permit' || category === 'transport_5320' || category === 'trust')
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -331,6 +343,7 @@ export function DocumentUploadModal({
         file, // original file, untouched
         documentDate: documentDate || undefined,
         expiresAt: expiresAt || undefined,
+        showInRangeWallet: showRangeWalletToggle ? showInRangeWallet : undefined,
         notes: notes.trim() || undefined,
       })
       onUploaded(doc)
@@ -356,8 +369,15 @@ export function DocumentUploadModal({
           <form onSubmit={submit} className="space-y-4">
             <div>
               <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1">File <span className="text-red-500">*</span></label>
-              <input ref={inputRef} type="file" accept=".pdf,image/jpeg,image/png,image/webp,application/pdf" onChange={(e) => onPick(e.target.files?.[0] ?? null)} className="block w-full text-xs text-neutral-700 dark:text-neutral-200 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-neutral-900 file:text-white dark:file:bg-white dark:file:text-neutral-900 file:cursor-pointer" />
+              <input
+                ref={inputRef}
+                type="file"
+                accept={isUserEft ? '.eft,application/octet-stream' : '.pdf,image/jpeg,image/png,image/webp,application/pdf'}
+                onChange={(e) => onPick(e.target.files?.[0] ?? null)}
+                className="block w-full text-xs text-neutral-700 dark:text-neutral-200 file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-medium file:bg-neutral-900 file:text-white dark:file:bg-white dark:file:text-neutral-900 file:cursor-pointer"
+              />
               {file && <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1">{file.name} · {formatFileSize(file.size)}</p>}
+              {isUserEft && <p className="text-[11px] text-amber-700 dark:text-amber-400 mt-1">.eft files are stored byte-for-byte untouched and are never cached for Range Days.</p>}
             </div>
 
             <div>
@@ -392,6 +412,16 @@ export function DocumentUploadModal({
                 <input type="date" value={expiresAt} onChange={(e) => setExpiresAt(e.target.value)} className="w-full px-3 py-2 border border-neutral-300 dark:border-neutral-600 rounded-lg text-sm bg-white dark:bg-neutral-900" />
               </div>
             </div>
+
+            {showRangeWalletToggle && (
+              <label className="flex items-start gap-2 text-xs text-neutral-700 dark:text-neutral-200 cursor-pointer">
+                <input type="checkbox" checked={showInRangeWallet} onChange={(e) => setShowInRangeWallet(e.target.checked)} className="mt-0.5" />
+                <span>
+                  Include in Range Day Wallet
+                  <span className="block text-[11px] text-neutral-500 dark:text-neutral-400">Reference copy only. Sensitive EFT/passport items are never cached.</span>
+                </span>
+              </label>
+            )}
 
             <div>
               <label className="block text-xs font-medium text-neutral-600 dark:text-neutral-300 mb-1">Notes</label>

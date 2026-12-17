@@ -1,9 +1,10 @@
 interface ToolsHubProps {
   onOpenPpr: () => void
   onOpenBackup: () => void
+  onOpenVault: () => void
 }
 
-export function ToolsHub({ onOpenPpr, onOpenBackup }: ToolsHubProps) {
+export function ToolsHub({ onOpenPpr, onOpenBackup, onOpenVault }: ToolsHubProps) {
   return (
     <div className="space-y-6">
       <div>
@@ -136,6 +137,47 @@ export function ToolsHub({ onOpenPpr, onOpenBackup }: ToolsHubProps) {
           </div>
           <div className="text-xs font-semibold text-neutral-700 dark:text-neutral-300 flex items-center gap-1">
             Open Calculator <span className="transition-transform group-hover:translate-x-0.5">→</span>
+          </div>
+        </button>
+
+        {/* Documents & Vault */}
+        <button
+          type="button"
+          onClick={onOpenVault}
+          className="group text-left rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-5 shadow-sm hover:border-emerald-500/70 dark:hover:border-emerald-500/60 transition flex flex-col justify-between gap-4 cursor-pointer"
+        >
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                <svg
+                  className="w-5 h-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                  <path d="M9 12l2 2 4-4" />
+                </svg>
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/30">
+                New
+              </span>
+            </div>
+            <div>
+              <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100 group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors">
+                Documents &amp; Vault
+              </h3>
+              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
+                NFA tax stamps &amp; trusts, permit expiration reminders, .EFT fingerprints, and
+                1-click insurance inventory exports.
+              </p>
+            </div>
+          </div>
+          <div className="text-xs font-semibold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+            Open Vault <span className="transition-transform group-hover:translate-x-0.5">→</span>
           </div>
         </button>
 

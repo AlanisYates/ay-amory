@@ -269,4 +269,13 @@ describe('Documents API routes', () => {
     const list = await (await documentsApp.request('/?entityType=user', { headers: { Authorization: `Bearer ${tokenUser1}` } })).json()
     expect(list).toHaveLength(1)
   })
+
+  it('lists all documents across entities via GET /documents/all', async () => {
+    await documentsApp.request('/', { method: 'POST', headers: { Authorization: `Bearer ${tokenUser1}` }, body: form({ entityType: 'weapon', entityId: 10, category: 'tax_stamp', filename: 'sbr.pdf' }) })
+    await documentsApp.request('/', { method: 'POST', headers: { Authorization: `Bearer ${tokenUser1}` }, body: form({ entityType: 'user', entityId: 1, category: 'trust', filename: 'trust.pdf' }) })
+    const allRes = await documentsApp.request('/all', { headers: { Authorization: `Bearer ${tokenUser1}` } })
+    expect(allRes.status).toBe(200)
+    const all = await allRes.json()
+    expect(all).toHaveLength(2)
+  })
 })

@@ -21,6 +21,9 @@ import {
 import { eq, inArray } from 'drizzle-orm'
 import { photosRepository, isPhotoEntityType } from './photos-repository'
 import { generatePhotoKeys, getPhotoStorage } from './photo-storage'
+import { documentsRepository } from './documents-repository'
+import { getDocumentStorage } from './document-storage'
+import path from 'node:path'
 
 const MAX_ZIP_BYTES = 250 * 1024 * 1024 // 250 MB
 const MAX_ZIP_ENTRIES = 5000
@@ -36,6 +39,43 @@ function extFromMime(mimeType: string | undefined): string {
   if (mimeType === 'image/jpeg') return 'jpg'
   if (mimeType === 'image/png') return 'png'
   return 'webp'
+}
+
+function csvEscape(value: unknown): string {
+  if (value === null || value === undefined) return ''
+  const s = String(value)
+  if (/[",\n\r]/.test(s)) return `"${s.replace(/"/g, '""')}"`
+  return s
+}
+
+function safeArchiveName(raw: string, fallback: string): string {
+  const base = path.basename(raw || fallback).replace(/[^\w.\- ()]/g, '_').trim()
+  return base || fallback
+}
+
+function cents(n: number | null | undefined): string {
+  if (n == null || !Number.isFinite(Number(n))) return ''
+  return (Number(n) / 100).toFixed(2)
+}
+
+function dateOnly(value: Date | string | null | undefined): string {
+  if (!value) return ''
+  const d = value instanceof Date ? value : new Date(value)
+  if (Number.isNaN(d.getTime())) return ''
+  return d.toISOString().slice(0, 10)
+}
+
+function uniqueName(name: string, used: Set<string>): string {
+  let out = name
+  let i = 2
+  while (used.has(out.toLowerCase())) {
+    const ext = path.extname(name)
+    const stem = ext ? name.slice(0, -ext.length) : name
+    out = `${stem}_${i}${ext}`
+    i++
+  }
+  used.add(out.toLowerCase())
+  return out
 }
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret'
@@ -154,6 +194,156 @@ app.get('/export/full', async (c) => {
     headers: {
       'Content-Type': 'application/zip',
       'Content-Disposition': `attachment; filename="ay-armory-full-backup-${dateStamp}.zip"`,
+    },
+  })
+})
+
+app.get('/export/insurance', async (c) => {
+  const userId = getUserId(c)
+  const [weaponRows, accessoryRows, docRows, photoRows] = await Promise.all([
+    db.select().from(weapons).where(eq(weapons.userId, userId)),
+    db.select().from(weaponAccessories).where(eq(weaponAccessories.userId, userId)),
+    documentsRepository.listDocumentsForUser(userId),
+    photosRepository.listPhotosForUser(userId),
+  ])
+
+  const files: Zippable = {}
+  const headers = [
+    'Kind', 'Name', 'Brand', 'Type/Category', 'Caliber', 'Serial Number',
+    'Purchase Date', 'Vendor', 'Purchase Price', 'FFL Name', 'FFL Transfer Fee', 'Total',
+    'Order #', 'NFA Status', 'NFA Type', 'NFA Form', 'Control #', 'Notes',
+  ]
+  const csvLines: string[] = [headers.map(csvEscape).join(',')]
+
+  let sumPrice = 0
+  let sumFfl = 0
+  let sumTotal = 0
+
+  const addRow = (row: Record<string, unknown>) => {
+    csvLines.push(headers.map((h) => csvEscape(row[h])).join(','))
+  }
+
+  for (const w of weaponRows) {
+    const total = (w.purchasePriceCents ?? 0) + (w.fflTransferFeeCents ?? 0)
+    if (w.purchasePriceCents != null) sumPrice += w.purchasePriceCents
+    if (w.fflTransferFeeCents != null) sumFfl += w.fflTransferFeeCents
+    if (w.purchasePriceCents != null || w.fflTransferFeeCents != null) sumTotal += total
+    addRow({
+      'Kind': 'weapon',
+      'Name': w.name,
+      'Brand': w.brand ?? '',
+      'Type/Category': w.type,
+      'Caliber': w.caliber,
+      'Serial Number': w.serialNumber ?? '',
+      'Purchase Date': dateOnly(w.purchasedAt),
+      'Vendor': w.vendor ?? '',
+      'Purchase Price': cents(w.purchasePriceCents),
+      'FFL Name': w.fflName ?? '',
+      'FFL Transfer Fee': cents(w.fflTransferFeeCents),
+      'Total': (w.purchasePriceCents != null || w.fflTransferFeeCents != null) ? (total / 100).toFixed(2) : '',
+      'Order #': w.orderNumber ?? '',
+      'NFA Status': w.isNfa ? (w.nfaStatus ?? '') : '',
+      'NFA Type': w.isNfa ? (w.nfaType ?? '') : '',
+      'NFA Form': w.isNfa ? (w.nfaFormType ?? '') : '',
+      'Control #': w.nfaControlNumber ?? '',
+      'Notes': w.notes ?? '',
+    })
+  }
+
+  for (const a of accessoryRows) {
+    const total = (a.purchasePriceCents ?? 0) + (a.fflTransferFeeCents ?? 0)
+    if (a.purchasePriceCents != null) sumPrice += a.purchasePriceCents
+    if (a.fflTransferFeeCents != null) sumFfl += a.fflTransferFeeCents
+    if (a.purchasePriceCents != null || a.fflTransferFeeCents != null) sumTotal += total
+    addRow({
+      'Kind': 'accessory',
+      'Name': a.name,
+      'Brand': a.brand ?? '',
+      'Type/Category': a.category,
+      'Caliber': '',
+      'Serial Number': a.serialNumber ?? '',
+      'Purchase Date': dateOnly(a.purchasedAt),
+      'Vendor': a.vendor ?? '',
+      'Purchase Price': cents(a.purchasePriceCents),
+      'FFL Name': a.fflName ?? '',
+      'FFL Transfer Fee': cents(a.fflTransferFeeCents),
+      'Total': (a.purchasePriceCents != null || a.fflTransferFeeCents != null) ? (total / 100).toFixed(2) : '',
+      'Order #': a.orderNumber ?? '',
+      'NFA Status': a.isNfa ? (a.nfaStatus ?? '') : '',
+      'NFA Type': a.isNfa ? (a.nfaType ?? '') : '',
+      'NFA Form': a.isNfa ? (a.nfaFormType ?? '') : '',
+      'Control #': a.nfaControlNumber ?? '',
+      'Notes': a.notes ?? '',
+    })
+  }
+
+  addRow({
+    'Kind': 'TOTAL',
+    'Name': '',
+    'Brand': '',
+    'Type/Category': '',
+    'Caliber': '',
+    'Serial Number': '',
+    'Purchase Date': '',
+    'Vendor': '',
+    'Purchase Price': (sumPrice / 100).toFixed(2),
+    'FFL Name': '',
+    'FFL Transfer Fee': (sumFfl / 100).toFixed(2),
+    'Total': (sumTotal / 100).toFixed(2),
+    'Order #': '',
+    'NFA Status': '',
+    'NFA Type': '',
+    'NFA Form': '',
+    'Control #': '',
+    'Notes': '',
+  })
+
+  files['inventory-valuation.csv'] = [strToU8(csvLines.join('\n')), { level: 6 }]
+
+  const docStorage = getDocumentStorage()
+  const usedReceiptNames = new Set<string>()
+  const usedStampNames = new Set<string>()
+  const sensitive = new Set(['eft_fingerprints', 'passport_photo', 'trust', 'permit'])
+
+  for (const doc of docRows) {
+    if (sensitive.has(doc.category)) continue
+    const isReceipt = ['receipt', 'ffl_transfer', 'warranty'].includes(doc.category)
+    const isStamp = doc.category === 'tax_stamp'
+    if (!isReceipt && !isStamp) continue
+    const bytes = await docStorage.get(doc.storageKey)
+    if (!bytes) continue
+    const dir = isStamp ? 'stamps' : 'receipts'
+    const base = safeArchiveName(doc.originalFilename, `${doc.category}-${doc.id}.bin`)
+    const name = uniqueName(base, isStamp ? usedStampNames : usedReceiptNames)
+    files[`${dir}/${name}`] = [bytes, { level: 0 }]
+  }
+
+  const photoStorage = getPhotoStorage()
+  const primaryByEntity = new Map<string, typeof photoRows[number]>()
+  for (const p of photoRows) {
+    if (p.entityType !== 'weapon' && p.entityType !== 'accessory') continue
+    const key = `${p.entityType}:${p.entityId}`
+    const cur = primaryByEntity.get(key)
+    if (!cur || (p.isPrimary && !cur.isPrimary) || (p.isPrimary === cur.isPrimary && p.sortOrder < cur.sortOrder)) {
+      primaryByEntity.set(key, p)
+    }
+  }
+  for (const [, p] of primaryByEntity) {
+    const bytes = await photoStorage.get(p.storageKey)
+    if (!bytes) continue
+    const ext = extFromMime(p.mimeType)
+    files[`photos/${p.entityType}-${p.entityId}.${ext}`] = [bytes, { level: 0 }]
+  }
+
+  const archive = zipSync(files)
+  const dateStamp = new Date().toISOString().slice(0, 10)
+  return new Response(new Uint8Array(archive), {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/zip',
+      'Content-Disposition': `attachment; filename="ay-armory-insurance-${dateStamp}.zip"`,
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
     },
   })
 })
