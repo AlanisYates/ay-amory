@@ -117,7 +117,7 @@ vi.mock('./weapons-repository', async (importOriginal) => {
       }),
       createAccessory: vi.fn(async (data: any) => {
         const now = new Date()
-        const row: WeaponAccessory = {
+        const row = {
           id: nextAccId++,
           userId: data.userId,
           weaponId: data.weaponId ?? null,
@@ -131,7 +131,7 @@ vi.mock('./weapons-repository', async (importOriginal) => {
           createdAt: now,
           updatedAt: now,
         }
-        store.accessories.set(row.id, row)
+        store.accessories.set(row.id, row as WeaponAccessory)
         return row
       }),
       updateAccessory: vi.fn(async (accessoryId: number, userId: number, patch: any) => {

@@ -21,7 +21,8 @@ ammo.onError((err, c) => {
 })
 
 // Helper: get authenticated user id from JWT payload
-function getUserId(c: Parameters<typeof ammo.get>[1]): number {
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+function getUserId(c: any): number {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   return (c as any).get('jwtPayload').sub as number
 }
@@ -674,7 +675,7 @@ ammo.post('/range-days/:id/end', async (c) => {
     if (rounds <= 0) continue
     const [weaponId, ammoTypeId] = key.split(':').map(Number)
     unloadEntries.push({ ammoTypeId, weaponId, quantity: -rounds, location: 'gun', isBalancing: false })
-    unloadEntries.push({ ammoTypeId, quantity: rounds, location: 'storage', isBalancing: false })
+    unloadEntries.push({ ammoTypeId, weaponId, quantity: rounds, location: 'storage', isBalancing: false })
   }
 
   // Build a map of inBag quantities

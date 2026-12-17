@@ -43,6 +43,13 @@
       "when": 1797400000000,
       "tag": "0005_photos",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797500000000,
+      "tag": "0006_documents_and_nfa",
+      "breakpoints": true
     }
   ]
 }

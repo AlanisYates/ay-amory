@@ -2,11 +2,96 @@ import { Hono, Context } from 'hono'
 import { jwt } from 'hono/jwt'
 import { HTTPException } from 'hono/http-exception'
 import { weaponsRepository, expandSatisfiedScheduleIds, ACCESSORY_CATEGORIES } from './weapons-repository'
+import { documentsRepository } from './documents-repository'
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret'
 
 const VALID_WEAPON_TYPES = new Set(['handgun', 'rifle', 'shotgun'])
 const VALID_ACCESSORY_CATEGORIES = new Set<string>(ACCESSORY_CATEGORIES)
+const VALID_NFA_STATUSES = new Set(['pending', 'approved'])
+const VALID_NFA_TYPES = new Set(['sbr', 'suppressor', 'sbs', 'aow', 'dd', 'mg'])
+const VALID_NFA_FORM_TYPES = new Set(['form_1', 'form_4', 'form_5'])
+const VALID_NFA_REGISTRATION_TYPES = new Set(['individual', 'trust'])
+
+function trimOrNull(v: unknown): string | null {
+  return typeof v === 'string' && v.trim() ? v.trim() : null
+}
+
+function parseOptionalDate(v: unknown, field: string): Date | null | undefined {
+  if (v === undefined) return undefined
+  if (v === null || v === '') return null
+  const d = new Date(String(v))
+  if (isNaN(d.getTime())) throw new HTTPException(400, { message: `Invalid ${field}` })
+  return d
+}
+
+function parseOptionalInt(v: unknown, field: string): number | null | undefined {
+  if (v === undefined) return undefined
+  if (v === null || v === '') return null
+  const n = Number(v)
+  if (!Number.isInteger(n) || n < 0) throw new HTTPException(400, { message: `${field} must be a non-negative integer` })
+  return n
+}
+
+function parseOptionalEnum(v: unknown, field: string, valid: Set<string>): string | null | undefined {
+  if (v === undefined) return undefined
+  if (v === null || v === '') return null
+  if (typeof v !== 'string' || !valid.has(v)) throw new HTTPException(400, { message: `${field} is invalid` })
+  return v
+}
+
+async function parseNfaAndPurchaseFields(body: any, userId: number): Promise<Record<string, unknown>> {
+  const out: Record<string, unknown> = {}
+  const purchasedAt = parseOptionalDate(body.purchasedAt, 'purchasedAt')
+  if (purchasedAt !== undefined) out.purchasedAt = purchasedAt
+  const vendor = body.vendor !== undefined ? trimOrNull(body.vendor) : undefined
+  if (vendor !== undefined) out.vendor = vendor
+  const purchasePriceCents = parseOptionalInt(body.purchasePriceCents, 'purchasePriceCents')
+  if (purchasePriceCents !== undefined) out.purchasePriceCents = purchasePriceCents
+  const fflName = body.fflName !== undefined ? trimOrNull(body.fflName) : undefined
+  if (fflName !== undefined) out.fflName = fflName
+  const fflTransferFeeCents = parseOptionalInt(body.fflTransferFeeCents, 'fflTransferFeeCents')
+  if (fflTransferFeeCents !== undefined) out.fflTransferFeeCents = fflTransferFeeCents
+  const orderNumber = body.orderNumber !== undefined ? trimOrNull(body.orderNumber) : undefined
+  if (orderNumber !== undefined) out.orderNumber = orderNumber
+
+  if (body.isNfa !== undefined) out.isNfa = Boolean(body.isNfa)
+  const nfaStatus = parseOptionalEnum(body.nfaStatus, 'nfaStatus', VALID_NFA_STATUSES)
+  if (nfaStatus !== undefined) out.nfaStatus = nfaStatus
+  const nfaType = parseOptionalEnum(body.nfaType, 'nfaType', VALID_NFA_TYPES)
+  if (nfaType !== undefined) out.nfaType = nfaType
+  const nfaFormType = parseOptionalEnum(body.nfaFormType, 'nfaFormType', VALID_NFA_FORM_TYPES)
+  if (nfaFormType !== undefined) out.nfaFormType = nfaFormType
+  const nfaControlNumber = body.nfaControlNumber !== undefined ? trimOrNull(body.nfaControlNumber) : undefined
+  if (nfaControlNumber !== undefined) out.nfaControlNumber = nfaControlNumber
+  const nfaSubmittedAt = parseOptionalDate(body.nfaSubmittedAt, 'nfaSubmittedAt')
+  if (nfaSubmittedAt !== undefined) out.nfaSubmittedAt = nfaSubmittedAt
+  const nfaApprovedAt = parseOptionalDate(body.nfaApprovedAt, 'nfaApprovedAt')
+  if (nfaApprovedAt !== undefined) out.nfaApprovedAt = nfaApprovedAt
+  const nfaRegistrationType = parseOptionalEnum(body.nfaRegistrationType, 'nfaRegistrationType', VALID_NFA_REGISTRATION_TYPES)
+  if (nfaRegistrationType !== undefined) out.nfaRegistrationType = nfaRegistrationType
+
+  if (body.nfaTrustDocumentId !== undefined) {
+    if (body.nfaTrustDocumentId === null || body.nfaTrustDocumentId === '') {
+      out.nfaTrustDocumentId = null
+    } else {
+      const docId = Number(body.nfaTrustDocumentId)
+      if (!Number.isInteger(docId) || docId <= 0) throw new HTTPException(400, { message: 'nfaTrustDocumentId must be a positive integer' })
+      const doc = await documentsRepository.getDocument(docId, userId)
+      if (!doc) throw new HTTPException(400, { message: 'nfaTrustDocumentId not found' })
+      out.nfaTrustDocumentId = docId
+    }
+  }
+
+  const nfaEngravingText = body.nfaEngravingText !== undefined ? trimOrNull(body.nfaEngravingText) : undefined
+  if (nfaEngravingText !== undefined) out.nfaEngravingText = nfaEngravingText
+  const nfaBarrelLength = body.nfaBarrelLength !== undefined ? trimOrNull(body.nfaBarrelLength) : undefined
+  if (nfaBarrelLength !== undefined) out.nfaBarrelLength = nfaBarrelLength
+  const nfaOverallLength = body.nfaOverallLength !== undefined ? trimOrNull(body.nfaOverallLength) : undefined
+  if (nfaOverallLength !== undefined) out.nfaOverallLength = nfaOverallLength
+
+  return out
+}
 
 const weapons = new Hono()
 
@@ -46,6 +131,7 @@ weapons.post('/', async (c) => {
   }
 
   const normalizedBrand = typeof brand === 'string' && brand.trim() ? brand.trim() : null
+  const extra = await parseNfaAndPurchaseFields(body, userId)
 
   const weapon = await weaponsRepository.createWeapon({
     userId,
@@ -56,6 +142,7 @@ weapons.post('/', async (c) => {
     serialNumber: serialNumber ?? null,
     notes: notes ?? null,
     initialRounds: initialRounds != null ? Math.floor(Number(initialRounds)) : 0,
+    ...(extra as any),
   })
   return c.json(weapon, 201)
 })
@@ -102,8 +189,8 @@ weapons.post('/accessories', async (c) => {
     weaponId = wid
   }
 
-  const trimOrNull = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
   const mounted = weaponId != null ? (body.mounted !== undefined ? Boolean(body.mounted) : true) : false
+  const extra = await parseNfaAndPurchaseFields(body, userId)
   const created = await weaponsRepository.createAccessory({
     userId,
     weaponId,
@@ -114,6 +201,7 @@ weapons.post('/accessories', async (c) => {
     serialNumber: trimOrNull(body.serialNumber),
     batteryType: trimOrNull(body.batteryType),
     notes: trimOrNull(body.notes),
+    ...(extra as any),
   })
   return c.json(created, 201)
 })
@@ -126,7 +214,6 @@ weapons.patch('/accessories/:accessoryId', async (c) => {
 
   const body = await c.req.json()
   const patch: Record<string, unknown> = {}
-  const trimOrNull = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 
   if (body.name !== undefined) {
     const name = typeof body.name === 'string' ? body.name.trim() : ''
@@ -165,6 +252,9 @@ weapons.patch('/accessories/:accessoryId', async (c) => {
   if (body.serialNumber !== undefined) patch.serialNumber = trimOrNull(body.serialNumber)
   if (body.batteryType !== undefined) patch.batteryType = trimOrNull(body.batteryType)
   if (body.notes !== undefined) patch.notes = trimOrNull(body.notes)
+
+  const extra = await parseNfaAndPurchaseFields(body, userId)
+  Object.assign(patch, extra)
 
   const updated = await weaponsRepository.updateAccessory(accessoryId, userId, patch)
   if (!updated) return c.json({ error: 'Accessory not found' }, 404)
@@ -237,7 +327,6 @@ weapons.patch('/:id/magazines/:magId', async (c) => {
 
   const body = await c.req.json()
   const patch: Record<string, unknown> = {}
-  const trimOrNull = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : null)
 
   if (body.quantity !== undefined) {
     if (body.quantity === null || body.quantity === '') {
@@ -601,7 +690,8 @@ weapons.patch('/:id', async (c) => {
   if (body.brand !== undefined) {
     body.brand = typeof body.brand === 'string' && body.brand.trim() ? body.brand.trim() : null
   }
-  const updated = await weaponsRepository.updateWeapon(id, userId, body)
+  const extra = await parseNfaAndPurchaseFields(body, userId)
+  const updated = await weaponsRepository.updateWeapon(id, userId, { ...body, ...extra })
   if (!updated) return c.json({ error: 'Not found' }, 404)
   return c.json(updated)
 })
