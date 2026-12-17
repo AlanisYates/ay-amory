@@ -16,11 +16,149 @@ export type RangeDaySessionWeaponSummary = {
   caliber: string
 }
 
+export type RangeDayAmmoCostByType = {
+  rounds: number
+  costCents: number | null
+  avgCentsPerRound: number | null
+}
+
+export type SessionAmmoCost = {
+  estimatedAmmoCostCents: number | null
+  pricedRounds: number
+  ammoCostByType: Record<number, RangeDayAmmoCostByType>
+}
+
+export type CostLedgerEvent = {
+  transactionId: number
+  type: string
+  occurredAt: Date | string
+  price: number | null
+  rangeDaySessionId: number | null
+  ammoTypeId: number
+  netQty: number
+}
+
+/**
+ * Computes each range day's estimated ammo cost using perpetual moving weighted
+ * average replayed chronologically by `(occurredAt, transactionId)`.
+ *
+ * Because each shot is priced against the on-hand weighted average at the moment
+ * it occurred, adding cheaper or more expensive rounds later NEVER retroactively
+ * changes an earlier range day's cost.
+ */
+export function computeRangeDayAmmoCosts(
+  events: CostLedgerEvent[],
+): Map<number, SessionAmmoCost> {
+  // Group rows by transaction so multi-type acquisitions can allocate price proportionally.
+  const txMap = new Map<number, {
+    transactionId: number
+    type: string
+    occurredAtMs: number
+    price: number | null
+    rangeDaySessionId: number | null
+    items: { ammoTypeId: number; netQty: number }[]
+  }>()
+
+  for (const ev of events) {
+    const netQty = Number(ev.netQty)
+    if (netQty === 0) continue
+    let tx = txMap.get(ev.transactionId)
+    if (!tx) {
+      tx = {
+        transactionId: ev.transactionId,
+        type: ev.type,
+        occurredAtMs: new Date(ev.occurredAt).getTime(),
+        price: ev.price != null ? Number(ev.price) : null,
+        rangeDaySessionId: ev.rangeDaySessionId,
+        items: [],
+      }
+      txMap.set(ev.transactionId, tx)
+    }
+    tx.items.push({ ammoTypeId: ev.ammoTypeId, netQty })
+  }
+
+  const orderedTxs = [...txMap.values()].sort(
+    (a, b) => a.occurredAtMs - b.occurredAtMs || a.transactionId - b.transactionId,
+  )
+
+  const stateByType = new Map<number, { qty: number; avgCentsPerRound: number | null }>()
+  const accBySession = new Map<number, {
+    rawCostCents: number
+    pricedRounds: number
+    byType: Map<number, { rounds: number; rawCostCents: number; pricedRounds: number }>
+  }>()
+
+  for (const tx of orderedTxs) {
+    const totalPositiveQty = tx.items.reduce((s, i) => s + (i.netQty > 0 ? i.netQty : 0), 0)
+
+    for (const item of tx.items) {
+      const st = stateByType.get(item.ammoTypeId) ?? { qty: 0, avgCentsPerRound: null }
+      stateByType.set(item.ammoTypeId, st)
+
+      if (item.netQty > 0) {
+        const prevQty = Math.max(0, st.qty)
+        if (tx.price != null && totalPositiveQty > 0) {
+          const allocPrice = tx.price * (item.netQty / totalPositiveQty)
+          if (st.avgCentsPerRound != null && prevQty > 0) {
+            st.avgCentsPerRound = (prevQty * st.avgCentsPerRound + allocPrice) / (prevQty + item.netQty)
+          } else {
+            st.avgCentsPerRound = allocPrice / item.netQty
+          }
+        }
+        st.qty = prevQty + item.netQty
+      } else if (item.netQty < 0) {
+        const consumed = -item.netQty
+        if (tx.type === 'range_day_shot' && tx.rangeDaySessionId != null) {
+          let sess = accBySession.get(tx.rangeDaySessionId)
+          if (!sess) {
+            sess = { rawCostCents: 0, pricedRounds: 0, byType: new Map() }
+            accBySession.set(tx.rangeDaySessionId, sess)
+          }
+          let perType = sess.byType.get(item.ammoTypeId)
+          if (!perType) {
+            perType = { rounds: 0, rawCostCents: 0, pricedRounds: 0 }
+            sess.byType.set(item.ammoTypeId, perType)
+          }
+          perType.rounds += consumed
+          if (st.avgCentsPerRound != null) {
+            const shotCost = consumed * st.avgCentsPerRound
+            sess.rawCostCents += shotCost
+            sess.pricedRounds += consumed
+            perType.rawCostCents += shotCost
+            perType.pricedRounds += consumed
+          }
+        }
+        st.qty = Math.max(0, st.qty - consumed)
+      }
+    }
+  }
+
+  const out = new Map<number, SessionAmmoCost>()
+  for (const [sessionId, sess] of accBySession) {
+    const ammoCostByType: Record<number, RangeDayAmmoCostByType> = {}
+    for (const [ammoTypeId, t] of sess.byType) {
+      ammoCostByType[ammoTypeId] = {
+        rounds: t.rounds,
+        costCents: t.pricedRounds > 0 ? Math.round(t.rawCostCents) : null,
+        avgCentsPerRound: t.pricedRounds > 0 ? t.rawCostCents / t.pricedRounds : null,
+      }
+    }
+    out.set(sessionId, {
+      estimatedAmmoCostCents: sess.pricedRounds > 0 ? Math.round(sess.rawCostCents) : null,
+      pricedRounds: sess.pricedRounds,
+      ammoCostByType,
+    })
+  }
+  return out
+}
+
 export type RangeDaySessionSummary = RangeDaySession & {
   totalRounds: number
   stringCount: number
   weapons: RangeDaySessionWeaponSummary[]
   onSiteSpendCents: number
+  estimatedAmmoCostCents: number | null
+  pricedRounds: number
 }
 
 export function attachRangeDaySummaries(
@@ -28,6 +166,7 @@ export function attachRangeDaySummaries(
   weaponRows: { sessionId: number; id: number; name: string; caliber: string }[],
   stringRows: { sessionId: number; rounds: number }[],
   pricedTxRows: { rangeDaySessionId: number | null; price: number | null }[],
+  ammoCostBySession?: Map<number, SessionAmmoCost>,
 ): RangeDaySessionSummary[] {
   const weaponsBySession = new Map<number, RangeDaySessionWeaponSummary[]>()
   for (const r of weaponRows) {
@@ -55,12 +194,15 @@ export function attachRangeDaySummaries(
 
   return sessions.map((s) => {
     const roundStats = roundsBySession.get(s.id)
+    const ammoCost = ammoCostBySession?.get(s.id)
     return {
       ...s,
       totalRounds: roundStats?.totalRounds ?? 0,
       stringCount: roundStats?.stringCount ?? 0,
       weapons: weaponsBySession.get(s.id) ?? [],
       onSiteSpendCents: spendBySession.get(s.id) ?? 0,
+      estimatedAmmoCostCents: ammoCost?.estimatedAmmoCostCents ?? null,
+      pricedRounds: ammoCost?.pricedRounds ?? 0,
     }
   })
 }
@@ -308,12 +450,51 @@ export const ammoRepository = {
     return db.select().from(rangeDaySessions).where(eq(rangeDaySessions.userId, userId))
   },
 
+  async getUserRangeDayAmmoCosts(userId: number): Promise<Map<number, SessionAmmoCost>> {
+    const rows = await db
+      .select({
+        transactionId: ammoTransactions.id,
+        type: ammoTransactions.type,
+        occurredAt: ammoTransactions.occurredAt,
+        price: ammoTransactions.price,
+        rangeDaySessionId: ammoTransactions.rangeDaySessionId,
+        ammoTypeId: ammoLedgerEntries.ammoTypeId,
+        netQty: sql<number>`SUM(${ammoLedgerEntries.quantity})`,
+      })
+      .from(ammoLedgerEntries)
+      .innerJoin(ammoTransactions, eq(ammoLedgerEntries.transactionId, ammoTransactions.id))
+      .where(
+        and(
+          eq(ammoTransactions.userId, userId),
+          eq(ammoLedgerEntries.isBalancing, false),
+        ),
+      )
+      .groupBy(
+        ammoTransactions.id,
+        ammoTransactions.type,
+        ammoTransactions.occurredAt,
+        ammoTransactions.price,
+        ammoTransactions.rangeDaySessionId,
+        ammoLedgerEntries.ammoTypeId,
+      )
+    return computeRangeDayAmmoCosts(rows)
+  },
+
+  async getRangeDayAmmoCost(userId: number, sessionId: number): Promise<SessionAmmoCost> {
+    const all = await this.getUserRangeDayAmmoCosts(userId)
+    return all.get(sessionId) ?? {
+      estimatedAmmoCostCents: null,
+      pricedRounds: 0,
+      ammoCostByType: {},
+    }
+  },
+
   async listRangeDaySessionsWithSummary(userId: number): Promise<RangeDaySessionSummary[]> {
     const sessions = await this.listRangeDaySessions(userId)
     if (sessions.length === 0) return []
 
     const sessionIds = sessions.map(s => s.id)
-    const [weaponRows, stringRows, pricedTxRows] = await Promise.all([
+    const [weaponRows, stringRows, pricedTxRows, ammoCostBySession] = await Promise.all([
       db
         .select({
           sessionId: rangeDayWeapons.sessionId,
@@ -344,9 +525,10 @@ export const ammoRepository = {
             isNotNull(ammoTransactions.price),
           ),
         ),
+      this.getUserRangeDayAmmoCosts(userId),
     ])
 
-    return attachRangeDaySummaries(sessions, weaponRows, stringRows, pricedTxRows)
+    return attachRangeDaySummaries(sessions, weaponRows, stringRows, pricedTxRows, ammoCostBySession)
   },
 
   async endRangeDaySession(id: number): Promise<RangeDaySession> {

@@ -1150,7 +1150,7 @@ export default function TargetLab() {
 
       {/* Ghost-Overlay Camera Modal */}
       {cameraOpen && (
-        <div className="fixed inset-0 z-50 flex flex-col bg-black">
+        <div className="fixed inset-0 z-50 flex flex-col bg-black anim-backdrop">
           <div className="flex items-center justify-between border-b border-neutral-800 px-4 py-3">
             <span className="text-xs font-semibold text-white">
               {baseline ? `Align Target — String ${strings.length + 1}` : 'Snap Baseline Target'}

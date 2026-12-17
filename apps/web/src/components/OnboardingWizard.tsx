@@ -225,6 +225,11 @@ export function OnboardingWizard({
   onCompleted: () => void
 }) {
   const [step, setStep] = useState<OnboardingStep>(initialStep)
+  const [stepDir, setStepDir] = useState<'fwd' | 'back'>('fwd')
+  const goStep = (next: OnboardingStep) => {
+    setStepDir(next < step ? 'back' : 'fwd')
+    setStep(next)
+  }
   const [weapons, setWeapons] = useState<OnboardingWeapon[]>(existingWeapons)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -448,7 +453,7 @@ export function OnboardingWizard({
         }
       }
       setSchedulesCreated(count)
-      setStep(5)
+      goStep(5)
     } finally {
       setBusy(false)
     }
@@ -466,9 +471,9 @@ export function OnboardingWizard({
   ]
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-3 sm:p-4 overflow-y-auto" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4 overflow-y-auto anim-backdrop" onClick={onClose}>
       <div
-        className="bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-2xl shadow-2xl max-w-2xl w-full my-auto overflow-hidden flex flex-col max-h-[92vh]"
+        className="bg-white dark:bg-neutral-900 border-t sm:border border-neutral-200 dark:border-neutral-700 rounded-t-2xl sm:rounded-2xl shadow-2xl max-w-2xl w-full sm:my-auto overflow-hidden flex flex-col max-h-[92vh] pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet"
         onClick={e => e.stopPropagation()}
       >
         {/* Top bar + stepper */}
@@ -504,8 +509,8 @@ export function OnboardingWizard({
                   <button
                     key={s.n}
                     type="button"
-                    onClick={() => setStep(s.n)}
-                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                    onClick={() => goStep(s.n)}
+                    className={`flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors active:scale-[0.98] cursor-pointer ${
                       active
                         ? 'bg-neutral-900 text-white dark:bg-white dark:text-neutral-900'
                         : done
@@ -525,11 +530,12 @@ export function OnboardingWizard({
         {/* Body */}
         <div className="p-5 overflow-y-auto flex-1 space-y-4">
           {error && (
-            <div className="rounded-lg border border-red-200 dark:border-red-900/70 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs text-red-700 dark:text-red-300">
+            <div className="rounded-lg border border-red-200 dark:border-red-900/70 bg-red-50 dark:bg-red-950/40 px-3 py-2 text-xs text-red-700 dark:text-red-300 anim-lift">
               {error}
             </div>
           )}
 
+          <div key={step} className={`space-y-4 ${stepDir === 'back' ? 'anim-step-back' : 'anim-step'}`}>
           {/* STEP 1: FIREARMS */}
           {step === 1 && (
             <>
@@ -1088,7 +1094,7 @@ export function OnboardingWizard({
           {/* STEP 5: COMPLETION SUMMARY */}
           {step === 5 && (
             <div className="py-4 text-center space-y-4">
-              <div className="w-12 h-12 mx-auto rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-2xl font-bold">
+              <div className="w-12 h-12 mx-auto rounded-full bg-emerald-100 dark:bg-emerald-950/70 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-2xl font-bold anim-pop">
                 ✓
               </div>
               <div>
@@ -1097,7 +1103,7 @@ export function OnboardingWizard({
                   You’re ready to track range days, ammo burn-down, and maintenance automatically.
                 </p>
               </div>
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-left">
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-left anim-stagger-children">
                 <div className="rounded-xl border border-neutral-200 dark:border-neutral-800 p-3">
                   <p className="text-[10px] uppercase tracking-wide text-neutral-400">Firearms</p>
                   <p className="text-xl font-bold tabular-nums mt-0.5">{weapons.length}</p>
@@ -1117,6 +1123,7 @@ export function OnboardingWizard({
               </div>
             </div>
           )}
+          </div>
         </div>
 
         {/* Footer nav */}
@@ -1125,7 +1132,7 @@ export function OnboardingWizard({
             <button
               type="button"
               onClick={() => { dismissOnboarding(); onCompleted() }}
-              className="w-full py-2.5 rounded-lg text-sm font-semibold bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 hover:opacity-85 cursor-pointer"
+              className="w-full py-2.5 rounded-lg text-sm font-semibold bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 hover:opacity-85 active:scale-[0.98] transition-[opacity,transform] cursor-pointer"
             >
               Go to My Armory →
             </button>
@@ -1134,8 +1141,8 @@ export function OnboardingWizard({
               <button
                 type="button"
                 disabled={step === 1}
-                onClick={() => setStep((step - 1) as OnboardingStep)}
-                className="px-3.5 py-2 rounded-lg text-xs font-medium border border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 disabled:opacity-40 cursor-pointer"
+                onClick={() => goStep((step - 1) as OnboardingStep)}
+                className="px-3.5 py-2 rounded-lg text-xs font-medium border border-neutral-300 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300 disabled:opacity-40 active:scale-[0.98] transition-transform cursor-pointer"
               >
                 ← Back
               </button>
@@ -1143,8 +1150,8 @@ export function OnboardingWizard({
                 {step < 4 ? (
                   <button
                     type="button"
-                    onClick={() => setStep((step + 1) as OnboardingStep)}
-                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 cursor-pointer"
+                    onClick={() => goStep((step + 1) as OnboardingStep)}
+                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-blue-600 text-white hover:bg-blue-700 active:scale-[0.98] transition-[background-color,transform] cursor-pointer"
                   >
                     {step === 1 ? 'Next: Mags & Gear →' : step === 2 ? 'Next: Starting Ammo →' : 'Next: Cleaning Baseline →'}
                   </button>
@@ -1153,7 +1160,7 @@ export function OnboardingWizard({
                     type="button"
                     disabled={busy}
                     onClick={handleFinishMaintenance}
-                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 cursor-pointer disabled:opacity-50"
+                    className="px-4 py-2 rounded-lg text-xs font-semibold bg-emerald-600 text-white hover:bg-emerald-700 active:scale-[0.98] transition-[background-color,transform] cursor-pointer disabled:opacity-50"
                   >
                     {busy ? 'Saving…' : 'Apply & Finish Setup ✓'}
                   </button>
