@@ -246,8 +246,26 @@ describe('Documents API routes', () => {
     expect(after.status).toBe(404)
   })
 
-  it('defaults user entityId to self for list/download', async () => {
-    await documentsApp.request('/', { method: 'POST', headers: { Authorization: `Bearer ${tokenUser1}` }, body: form({ entityType: 'user', entityId: 1, category: 'trust', filename: 'trust.pdf' }) })
+  it('defaults user entityId to self for upload/list/download and locks EFT category on PATCH', async () => {
+    const fd = new FormData()
+    fd.set('entityType', 'user')
+    fd.set('category', 'eft_fingerprints')
+    fd.set('showInRangeWallet', 'true')
+    fd.set('file', new File([new Uint8Array([0x31, 0x2e, 0x30, 0x30, 0x31])], 'prints.eft', { type: 'application/octet-stream' }))
+
+    const upRes = await documentsApp.request('/', { method: 'POST', headers: { Authorization: `Bearer ${tokenUser1}` }, body: fd })
+    expect(upRes.status).toBe(201)
+    const eftDoc = await upRes.json()
+    expect(eftDoc.entityId).toBe(1)
+    expect(eftDoc.showInRangeWallet).toBe(false)
+
+    const badPatch = await documentsApp.request(`/${eftDoc.id}`, {
+      method: 'PATCH',
+      headers: { Authorization: `Bearer ${tokenUser1}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ category: 'other', showInRangeWallet: true }),
+    })
+    expect(badPatch.status).toBe(400)
+
     const list = await (await documentsApp.request('/?entityType=user', { headers: { Authorization: `Bearer ${tokenUser1}` } })).json()
     expect(list).toHaveLength(1)
   })

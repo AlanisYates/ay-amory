@@ -201,7 +201,10 @@ documentsApp.post('/', async (c) => {
     return c.json({ error: 'entityType must be one of: weapon, accessory, user' }, 400)
   }
   const entityType = entityTypeRaw as DocumentEntityType
-  const entityId = Number(entityIdRaw)
+  const entityId =
+    entityType === 'user' && (entityIdRaw === null || entityIdRaw === '')
+      ? userId
+      : Number(entityIdRaw)
   if (!Number.isInteger(entityId) || entityId <= 0) {
     return c.json({ error: 'entityId must be a positive integer' }, 400)
   }
@@ -352,7 +355,14 @@ documentsApp.patch('/:id', async (c) => {
   }
 
   const finalCategory = (patch.category ?? existing.category) as DocumentCategory
-  if (finalCategory === 'eft_fingerprints' || finalCategory === 'passport_photo') {
+  if (existing.mimeType === 'application/octet-stream' && finalCategory !== 'eft_fingerprints') {
+    return c.json({ error: 'EFT fingerprint files must remain in category eft_fingerprints' }, 400)
+  }
+  if (
+    existing.mimeType === 'application/octet-stream' ||
+    finalCategory === 'eft_fingerprints' ||
+    finalCategory === 'passport_photo'
+  ) {
     patch.showInRangeWallet = false
   }
 
