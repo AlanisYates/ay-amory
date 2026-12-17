@@ -2,6 +2,7 @@ import { useState, useEffect, useCallback, useMemo, useRef, createContext, useCo
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell, BarChart, Bar } from 'recharts'
 import { OnboardingHomeCard, OnboardingWizard, isOnboardingDismissed, dismissOnboarding, type OnboardingStep } from './components/OnboardingWizard'
 import { ToolsHub } from './components/ToolsHub'
+import { DocumentsVaultPage } from './components/DocumentsVaultPage'
 import { AuthImage, evictPhotoCache } from './components/AuthImage'
 import { PhotoGallery, fetchPrimaryPhotos, uploadCompressedPhoto, type PhotoItem, type PrimaryPhotoMap } from './components/PhotoGallery'
 import { DocumentSection, DocumentViewerModal } from './components/DocumentSection'
@@ -11425,8 +11426,8 @@ function BottomTabBar({ tab, activeSession, stagedCount, cleaningDue, onGo, onSt
   onStart: () => void
   onResume: () => void
 }) {
-  // Backup and Tools live under Home — keep Home lit there.
-  const on = (k: TabKey) => tab === k || ((tab === 'backup' || tab === 'tools') && k === 'home')
+  // Backup, Tools, and Vault live under Home — keep Home lit there.
+  const on = (k: TabKey) => tab === k || ((tab === 'backup' || tab === 'tools' || tab === 'vault') && k === 'home')
   const running = !!activeSession?.startedAt
   const staged = !activeSession && stagedCount > 0
   return (
@@ -11662,6 +11663,26 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
       .catch(() => {})
     return () => { cancelled = true }
   }, [weapons])
+
+  const confirmDialog = useConfirm()
+  const [vaultAccessories, setVaultAccessories] = useState<WeaponAccessory[]>([])
+
+  useEffect(() => {
+    if (tab !== 'vault') return
+    let cancelled = false
+    apiFetch('/weapons/gear')
+      .then(r => (r.ok ? r.json() : null))
+      .then((summary: WeaponGearSummary | null) => {
+        if (cancelled || !summary) return
+        const all: WeaponAccessory[] = [
+          ...Object.values(summary.accessoriesByWeaponId ?? {}).flat(),
+          ...(summary.unassignedAccessories ?? []),
+        ]
+        setVaultAccessories(all)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [tab])
 
   const handleActionSuccess = () => {
     setActiveAction(null)
@@ -12156,6 +12177,19 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
             <ToolsHub
               onOpenPpr={() => setShowPpr(true)}
               onOpenBackup={() => go({ tab: 'backup', caliber: null, weaponId: null, ammoId: null })}
+              onOpenVault={() => go({ tab: 'vault', caliber: null, weaponId: null, ammoId: null })}
+            />
+          </div>
+        )}
+
+        {tab === 'vault' && (
+          <div key="vault" className="anim-push">
+            <DocumentsVaultPage
+              weapons={weapons}
+              accessories={vaultAccessories}
+              onBack={() => go({ tab: 'tools', caliber: null, weaponId: null, ammoId: null })}
+              onWeaponClick={(id) => go({ tab: 'guns', weaponId: id, caliber: null, ammoId: null })}
+              confirmDialog={confirmDialog}
             />
           </div>
         )}
@@ -12341,7 +12375,7 @@ function AuthView({ onLogin }: { onLogin: (user: User, token: string) => void })
 
 // ── App root ──────────────────────────────────────────────────────────────
 
-const APP_TABS = ['home', 'range', 'ammo', 'guns', 'backup', 'tools'] as const
+const APP_TABS = ['home', 'range', 'ammo', 'guns', 'backup', 'tools', 'vault'] as const
 type TabKey = typeof APP_TABS[number]
 
 // Legacy top-tab hashes map onto the 5 bottom tabs (openGym-style:
@@ -12357,6 +12391,9 @@ const LEGACY_TAB_MAP: Record<string, TabKey> = {
   range: 'range',
   guns: 'guns',
   backup: 'backup',
+  tools: 'tools',
+  vault: 'vault',
+  documents: 'vault',
 }
 
 function encodeRoute(r: { tab: string; caliber: string | null; weaponId: number | null; ammoId: number | null }): string {

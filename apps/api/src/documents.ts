@@ -127,6 +127,13 @@ documentsApp.get('/', async (c) => {
   return c.json(rows)
 })
 
+// GET /documents/all
+documentsApp.get('/all', async (c) => {
+  const userId = getUserId(c)
+  const rows = await documentsRepository.listDocumentsForUser(userId)
+  return c.json(rows)
+})
+
 // GET /documents/download?entityType=...&entityId=...
 documentsApp.get('/download', async (c) => {
   const userId = getUserId(c)

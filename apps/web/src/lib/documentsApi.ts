@@ -111,6 +111,21 @@ export async function fetchEntityDocuments(
   return res.json()
 }
 
+export async function fetchAllDocuments(): Promise<DocumentItem[]> {
+  const res = await fetch('/documents/all', { headers: authHeaders() })
+  if (!res.ok) throw await parseError(res, 'Failed to load documents')
+  return res.json()
+}
+
+export async function downloadInsurancePack(): Promise<void> {
+  const res = await fetch('/export/insurance', { headers: authHeaders() })
+  if (!res.ok) throw await parseError(res, 'Failed to download insurance pack')
+  const blob = await res.blob()
+  const cd = res.headers.get('content-disposition') || ''
+  const match = cd.match(/filename="([^"]+)"/i)
+  triggerBlobDownload(blob, match?.[1] || 'ay-armory-insurance.zip')
+}
+
 export async function uploadDocument(input: {
   entityType: DocumentEntityType
   entityId?: number
