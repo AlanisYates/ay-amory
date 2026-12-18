@@ -15,6 +15,7 @@ import {
   type DocumentEntityType,
   type DocumentItem,
 } from '../lib/documentsApi'
+import { evictCachedDocument, getCachedDocumentBlob } from '../lib/documentOfflineCache'
 
 type LinkedDoc = { doc: DocumentItem; badge: string; subtitle?: string }
 
@@ -92,20 +93,37 @@ export function DocumentViewerModal({
     let cancelled = false
     setLoading(true)
     setError('')
-    fetchDocumentBlob(doc.id)
-      .then(({ blob, contentType: ct }) => {
+    ;(async () => {
+      try {
+        const { blob, contentType: ct } = await fetchDocumentBlob(doc.id)
         if (cancelled) return
         const url = URL.createObjectURL(blob)
         urlRef.current = url
         setBlobUrl(url)
         setContentType(ct || blob.type || doc.mimeType)
         setLoading(false)
-      })
-      .catch((e: unknown) => {
+      } catch (e: unknown) {
+        if (cancelled) return
+        // Offline / network fallback: try the local cache.
+        try {
+          const cached = await getCachedDocumentBlob(doc.id)
+          if (cancelled) return
+          if (cached) {
+            const url = URL.createObjectURL(cached.blob)
+            urlRef.current = url
+            setBlobUrl(url)
+            setContentType(cached.contentType || cached.blob.type || doc.mimeType)
+            setLoading(false)
+            return
+          }
+        } catch {
+          // ignore cache read failure
+        }
         if (cancelled) return
         setError(e instanceof Error ? e.message : 'Failed to load document')
         setLoading(false)
-      })
+      }
+    })()
     return () => {
       cancelled = true
       if (urlRef.current) {
@@ -172,6 +190,7 @@ export function DocumentViewerModal({
     setError('')
     try {
       await deleteDocument(doc.id)
+      void evictCachedDocument(doc.id)
       onDeleted?.(doc.id)
       onClose()
     } catch (e) {

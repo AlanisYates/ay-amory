@@ -6,7 +6,9 @@ import { DocumentsVaultPage } from './components/DocumentsVaultPage'
 import { AuthImage, evictPhotoCache } from './components/AuthImage'
 import { PhotoGallery, fetchPrimaryPhotos, uploadCompressedPhoto, type PhotoItem, type PrimaryPhotoMap } from './components/PhotoGallery'
 import { DocumentSection, DocumentViewerModal } from './components/DocumentSection'
-import { fetchEntityDocuments, type DocumentItem } from './lib/documentsApi'
+import { fetchAllDocuments, fetchEntityDocuments, type DocumentItem } from './lib/documentsApi'
+import { clearDocumentOfflineCache, getCachedDocumentIds, isCacheableForRange, precacheRangeDocuments } from './lib/documentOfflineCache'
+import { RangeDayPaperworkSheet, type RangeDocNfaItem } from './components/RangeDayPaperworkSheet'
 import { formatBaselineCaption, formatTargetStringCaption, getNextBaselineTargetNumber, parseTargetCaption } from './lib/targetGrouping'
 
 type ConfirmOptions = {
@@ -1628,6 +1630,27 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
     setSelectedEssentials(prev => prev.filter(e => e.id !== id))
   }
 
+  useEffect(() => {
+    const hasNfaWeapon = weapons.some((w) => selectedWeapons.includes(w.id) && w.isNfa)
+    const hasNfaAccessory = selectedWeapons.some((wid) =>
+      (gearSummary.accessoriesByWeaponId[wid] ?? []).some(
+        (a) => a.isNfa && (a.mounted !== false || selectedAccIds.includes(a.id)),
+      ),
+    ) || gearSummary.unassignedAccessories.some((a) => a.isNfa && selectedAccIds.includes(a.id))
+    const needsNfaPaperwork = hasNfaWeapon || hasNfaAccessory
+
+    setSelectedEssentials((prev) => {
+      const idx = prev.findIndex((e) => e.id === 'nfa-paperwork')
+      if (needsNfaPaperwork) {
+        if (idx !== -1) return prev
+        return [...prev, { id: 'nfa-paperwork', label: 'NFA Paperwork / Stamps', packed: false }]
+      }
+      if (idx === -1) return prev
+      if (prev[idx].packed) return prev
+      return prev.filter((e) => e.id !== 'nfa-paperwork')
+    })
+  }, [weapons, selectedWeapons, gearSummary, selectedAccIds])
+
   const buildRangeGearPlan = (): RangeDayGearPlan => {
     const prevMagPacked = new Map((initial?.rangeGear?.magazines ?? []).map(m => [m.magazineId, m.packed]))
     const prevAccPacked = new Map((initial?.rangeGear?.accessories ?? []).map(a => [a.accessoryId, a.packed]))
@@ -2854,7 +2877,7 @@ type RecentShotConfirm = {
   undone?: boolean
 }
 
-function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction, typeForId, lastLoad, onSetLastLoad, accentColor, deckPosition, recentShot, onUndoShot, onDismissShot, primaryPhotoId, onSnapTarget, snappingTarget, activeTarget = 1, lastShotPhotoTarget = null }: {
+function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction, typeForId, lastLoad, onSetLastLoad, accentColor, deckPosition, recentShot, onUndoShot, onDismissShot, primaryPhotoId, onSnapTarget, snappingTarget, activeTarget = 1, lastShotPhotoTarget = null, onOpenPaperwork, nfaDocCount = 0, hasMountedNfa = false }: {
   weapon: Weapon
   bag: BagItem[]
   ammoTypes: AmmoType[]
@@ -2874,6 +2897,9 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
   snappingTarget?: boolean
   activeTarget?: number
   lastShotPhotoTarget?: number | null
+  onOpenPaperwork?: () => void
+  nfaDocCount?: number
+  hasMountedNfa?: boolean
 }) {
   const [ammoTypeId, setAmmoTypeId] = useState<number>(bag[0]?.ammoTypeId ?? 0)
   const [rounds, setRounds] = useState(0)
@@ -3132,6 +3158,17 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
           <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
             Last: {lastShot.rounds} RDS{lastShotAmmo ? ` · ${lastShotAmmo.name}` : ''} · {relativeTime(lastShot.occurredAt)}
           </p>
+        )}
+        {(weapon.isNfa || hasMountedNfa) && onOpenPaperwork && (
+          <button
+            type="button"
+            onClick={onOpenPaperwork}
+            className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/20 text-[11px] font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/40 cursor-pointer"
+            title="Open NFA paperwork"
+          >
+            <span>Stamp</span>
+            {nfaDocCount > 0 && <span className="tabular-nums opacity-80">{nfaDocCount}</span>}
+          </button>
         )}
         {firedTotal > 0 && (
           <button type="button" onClick={() => setShowBreakdown(v => !v)} className="mt-1 text-xs text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300 underline cursor-pointer">
@@ -3954,6 +3991,11 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
   const [snappingTarget, setSnappingTarget] = useState(false)
   const [snappingBaseline, setSnappingBaseline] = useState(false)
   const [snappedTargetByStringId, setSnappedTargetByStringId] = useState<Record<number, number>>({})
+  const [paperworkOpen, setPaperworkOpen] = useState(false)
+  const [paperworkDocs, setPaperworkDocs] = useState<DocumentItem[]>([])
+  const [paperworkCachedIds, setPaperworkCachedIds] = useState<Set<number>>(new Set())
+  const [paperworkCaching, setPaperworkCaching] = useState(false)
+  const [gearAccessoriesAll, setGearAccessoriesAll] = useState<WeaponAccessory[]>([])
   const activeTargetKey = `ay-armory-active-target:${initialSession.id}`
   const [activeTarget, setActiveTarget] = useState<number>(() => {
     try {
@@ -4090,6 +4132,164 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
       .catch(() => {})
     return () => { cancelled = true }
   }, [])
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const [docs, gearRes] = await Promise.all([
+          fetchAllDocuments(),
+          apiFetch('/weapons/gear-summary'),
+        ])
+        if (cancelled) return
+        setPaperworkDocs(docs)
+        if (gearRes.ok) {
+          const gear = await gearRes.json() as WeaponGearSummary
+          const all: WeaponAccessory[] = [...(gear.unassignedAccessories ?? [])]
+          for (const arr of Object.values(gear.accessoriesByWeaponId ?? {})) all.push(...arr)
+          const byId = new Map<number, WeaponAccessory>()
+          for (const a of all) byId.set(a.id, a)
+          setGearAccessoriesAll(Array.from(byId.values()))
+        }
+      } catch {
+        // best-effort
+      }
+    })()
+    return () => { cancelled = true }
+  }, [session.id])
+
+  const packedNfaAccessories = useMemo(() => {
+    const packed = (session.rangeGear?.accessories ?? []).filter((a) => a.packed)
+    const byId = new Map(gearAccessoriesAll.map((a) => [a.id, a]))
+    return packed
+      .map((p) => ({ plan: p, accessory: byId.get(p.accessoryId) ?? null }))
+      .filter((x): x is { plan: (typeof packed)[number]; accessory: WeaponAccessory } => !!x.accessory && x.accessory.isNfa === true)
+  }, [session.rangeGear?.accessories, gearAccessoriesAll])
+
+  const paperworkNfaItems = useMemo<RangeDocNfaItem[]>(() => {
+    const items: RangeDocNfaItem[] = []
+    const byEntity = (entityType: 'weapon' | 'accessory', entityId: number) =>
+      paperworkDocs.filter((d) => d.entityType === entityType && d.entityId === entityId)
+    const pickStamp = (entityType: 'weapon' | 'accessory', entityId: number) =>
+      byEntity(entityType, entityId).find((d) => d.category === 'tax_stamp') ?? null
+    const trustNameFor = (trustId: number | null | undefined) => {
+      if (!trustId) return null
+      const t = paperworkDocs.find((d) => d.id === trustId)
+      return t?.title ?? null
+    }
+
+    for (const w of weapons) {
+      if (!w.isNfa) continue
+      items.push({
+        id: w.id,
+        kind: 'weapon',
+        name: w.name,
+        subtitle: [w.brand, w.caliber].filter(Boolean).join(' · ') || undefined,
+        nfaType: w.nfaType,
+        nfaFormType: w.nfaFormType,
+        nfaStatus: w.nfaStatus,
+        serialNumber: w.serialNumber,
+        nfaControlNumber: w.nfaControlNumber,
+        nfaRegistrationType: w.nfaRegistrationType,
+        nfaTrustName: trustNameFor(w.nfaTrustDocumentId),
+        nfaApprovedAt: w.nfaApprovedAt,
+        stampDoc: pickStamp('weapon', w.id),
+      })
+    }
+
+    for (const { plan, accessory } of packedNfaAccessories) {
+      items.push({
+        id: accessory.id,
+        kind: 'accessory',
+        name: accessory.name,
+        subtitle: [plan.mounted ? 'Mounted' : 'Packed', accessory.brand].filter(Boolean).join(' · ') || undefined,
+        nfaType: accessory.nfaType,
+        nfaFormType: accessory.nfaFormType,
+        nfaStatus: accessory.nfaStatus,
+        serialNumber: accessory.serialNumber,
+        nfaControlNumber: accessory.nfaControlNumber,
+        nfaRegistrationType: accessory.nfaRegistrationType,
+        nfaTrustName: trustNameFor(accessory.nfaTrustDocumentId),
+        nfaApprovedAt: accessory.nfaApprovedAt,
+        stampDoc: pickStamp('accessory', accessory.id),
+      })
+    }
+
+    return items
+  }, [weapons, packedNfaAccessories, paperworkDocs])
+
+  const paperworkTrustDocs = useMemo(() => {
+    const trustIds = new Set<number>()
+    for (const w of weapons) if (w.isNfa && w.nfaTrustDocumentId) trustIds.add(w.nfaTrustDocumentId)
+    for (const { accessory } of packedNfaAccessories) if (accessory.nfaTrustDocumentId) trustIds.add(accessory.nfaTrustDocumentId)
+    return paperworkDocs.filter((d) => d.category === 'trust' && trustIds.has(d.id))
+  }, [weapons, packedNfaAccessories, paperworkDocs])
+
+  const paperworkWalletDocs = useMemo(() => {
+    const byId = new Map<number, DocumentItem>()
+    const add = (d: DocumentItem) => { if (isCacheableForRange(d) || d.category === 'transport_5320' || d.category === 'permit' || d.category === 'tax_stamp') byId.set(d.id, d) }
+
+    // Wallet-flagged user docs (never sensitive)
+    for (const d of paperworkDocs) {
+      if (d.entityType === 'user' && d.showInRangeWallet && isCacheableForRange(d)) add(d)
+    }
+
+    // Tax stamps / 5320.20s for packed NFA weapons and packed/mounted NFA accessories
+    const includeEntityDocs = (entityType: 'weapon' | 'accessory', entityId: number) => {
+      for (const d of paperworkDocs) {
+        if (d.entityType !== entityType || d.entityId !== entityId) continue
+        if (d.category === 'tax_stamp' || d.category === 'transport_5320') add(d)
+      }
+    }
+    for (const w of weapons) if (w.isNfa) includeEntityDocs('weapon', w.id)
+    for (const { accessory } of packedNfaAccessories) includeEntityDocs('accessory', accessory.id)
+
+    // Exclude trust docs (shown in their own section) and dedupe
+    for (const t of paperworkTrustDocs) byId.delete(t.id)
+    return Array.from(byId.values()).sort((a, b) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title))
+  }, [paperworkDocs, weapons, packedNfaAccessories, paperworkTrustDocs])
+
+  const paperworkAllRelevantDocs = useMemo(() => {
+    const map = new Map<number, DocumentItem>()
+    for (const item of paperworkNfaItems) if (item.stampDoc) map.set(item.stampDoc.id, item.stampDoc)
+    for (const d of paperworkTrustDocs) map.set(d.id, d)
+    for (const d of paperworkWalletDocs) map.set(d.id, d)
+    return Array.from(map.values())
+  }, [paperworkNfaItems, paperworkTrustDocs, paperworkWalletDocs])
+
+  useEffect(() => {
+    let cancelled = false
+    const ids = paperworkAllRelevantDocs.filter(isCacheableForRange).map((d) => d.id)
+    if (ids.length === 0) { setPaperworkCachedIds(new Set()); return }
+    void getCachedDocumentIds(ids).then((set) => { if (!cancelled) setPaperworkCachedIds(set) })
+    return () => { cancelled = true }
+  }, [paperworkAllRelevantDocs])
+
+  useEffect(() => {
+    if (paperworkAllRelevantDocs.length === 0) return
+    let cancelled = false
+    void (async () => {
+      const set = await precacheRangeDocuments(paperworkAllRelevantDocs)
+      if (!cancelled) setPaperworkCachedIds(set)
+    })()
+    return () => { cancelled = true }
+  }, [paperworkAllRelevantDocs])
+
+  const handleCachePaperworkNow = async () => {
+    setPaperworkCaching(true)
+    try {
+      const set = await precacheRangeDocuments(paperworkAllRelevantDocs)
+      setPaperworkCachedIds(set)
+    } finally {
+      setPaperworkCaching(false)
+    }
+  }
+
+  const packedNfaItemCount = weapons.filter((w) => w.isNfa).length + packedNfaAccessories.length
+  const hasPaperwork = packedNfaItemCount > 0 || paperworkWalletDocs.length > 0 || paperworkTrustDocs.length > 0
+  const paperworkButtonCount = paperworkNfaItems.filter((i) => i.stampDoc).length + paperworkTrustDocs.length + paperworkWalletDocs.length
+  const nfaDocCountForWeapon = (weaponId: number) => paperworkDocs.filter((d) => d.entityType === 'weapon' && d.entityId === weaponId && d.category === 'tax_stamp').length
+  const nfaMountedCountForWeapon = (weaponId: number) => packedNfaAccessories.filter(({ plan }) => plan.weaponId === weaponId && plan.mounted).length
 
   const typeForId = (id: number) => ammoTypes.find(t => t.id === id)
   const weaponForId = (id: number) => weapons.find(w => w.id === id)
@@ -4304,11 +4504,24 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
               </p>
             )}
           </div>
-          <button type="button" onClick={() => setShowEndModal(true)}
-            className="px-3 sm:px-4 py-1.5 sm:py-2 bg-red-600 text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-red-700 cursor-pointer shrink-0">
-            <span className="sm:hidden">End</span>
-            <span className="hidden sm:inline">End Range Day</span>
-          </button>
+          <div className="flex items-center gap-2 shrink-0">
+            {hasPaperwork && (
+              <button
+                type="button"
+                onClick={() => setPaperworkOpen(true)}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300 text-xs font-medium hover:bg-amber-100 dark:hover:bg-amber-950/40 cursor-pointer"
+                title="Open range day paperwork"
+              >
+                <span>NFA Docs</span>
+                <span className="tabular-nums text-[11px] px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40">{paperworkButtonCount || packedNfaItemCount}</span>
+              </button>
+            )}
+            <button type="button" onClick={() => setShowEndModal(true)}
+              className="px-3 sm:px-4 py-1.5 sm:py-2 bg-red-600 text-white text-xs sm:text-sm font-medium rounded-lg hover:bg-red-700 cursor-pointer shrink-0">
+              <span className="sm:hidden">End</span>
+              <span className="hidden sm:inline">End Range Day</span>
+            </button>
+          </div>
         </div>
 
         {/* Slim stat strip */}
@@ -4542,6 +4755,9 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
                                 snappingTarget={snappingTarget}
                                 activeTarget={activeTarget}
                                 lastShotPhotoTarget={lastShotPhotoTarget}
+                                onOpenPaperwork={() => setPaperworkOpen(true)}
+                                nfaDocCount={nfaDocCountForWeapon(w.id)}
+                                hasMountedNfa={nfaMountedCountForWeapon(w.id) > 0}
                               />
                             )}
                           </div>
@@ -11007,6 +11223,7 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
   const [statusKind, setStatusKind] = useState<'success' | 'error' | null>(null)
   const [exporting, setExporting] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [includeSensitiveVault, setIncludeSensitiveVault] = useState(true)
   const [lastBackup, setLastBackup] = useState<BackupRecord | null>(getLastBackup)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -11027,7 +11244,7 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
       const dateStamp = new Date().toISOString().slice(0, 10)
       if (exportFormat === 'zip') {
         const token = localStorage.getItem(TOKEN_KEY)
-        const res = await fetch(`${API_BASE}/export/full`, {
+        const res = await fetch(`${API_BASE}/export/full?includeSensitive=${includeSensitiveVault ? 'true' : 'false'}`, {
           headers: token ? { Authorization: `Bearer ${token}` } : {},
         })
         if (!res.ok) {
@@ -11168,7 +11385,7 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
       setStatus(`Imported — weapons: ${d.imported?.weapons ?? 0}${photoPart}, mags: ${d.imported?.weaponMagazines ?? 0}, gear: ${d.imported?.weaponAccessories ?? 0}, schedules: ${d.imported?.weaponMaintenanceSchedules ?? 0}, maint logs: ${d.imported?.weaponMaintenanceLogs ?? 0}, ammoTypes: ${d.imported?.ammoTypes ?? 0}, sessions: ${d.imported?.rangeDaySessions ?? 0}, txs: ${d.imported?.transactions ?? 0} (${mode})`)
       setStatusKind('success')
       clearSelectedFile()
-      recordBackup('import', `restored ${d.imported?.weapons ?? 0} guns${d.imported?.photos ? ` · ${d.imported.photos} photos` : ''} (${mode})`)
+      recordBackup('import', `restored ${d.imported?.weapons ?? 0} guns${d.imported?.photos ? ` · ${d.imported.photos} photos` : ''}${d.imported?.documents ? ` · ${d.imported.documents} docs` : ''} (${mode})`)
       onImported?.()
     } catch (err) {
       setStatus(err instanceof TypeError ? 'Failed to connect to server' : 'Import failed')
@@ -11215,7 +11432,7 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
               <span className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">Full Backup</span>
               <span className="font-mono text-[11px] px-1.5 py-0.5 rounded bg-neutral-200/80 dark:bg-neutral-700 text-neutral-700 dark:text-neutral-200">.zip</span>
             </div>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">All armory data + weapon, gear, and target photos.</p>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">All armory data, documents, and weapon/gear/target photos.</p>
           </button>
 
           <button
@@ -11234,6 +11451,18 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
             <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Lightweight JSON without images. 100% backwards-compatible.</p>
           </button>
         </div>
+
+        {exportFormat === 'zip' && (
+          <label className="mt-3 flex items-center gap-2 text-xs text-neutral-600 dark:text-neutral-300 cursor-pointer select-none">
+            <input
+              type="checkbox"
+              checked={includeSensitiveVault}
+              onChange={(e) => setIncludeSensitiveVault(e.target.checked)}
+              className="rounded border-neutral-300 dark:border-neutral-600"
+            />
+            <span>Include sensitive Account Vault files (.eft fingerprints, passport photo, trust)</span>
+          </label>
+        )}
 
         <button
           type="button"
@@ -12495,6 +12724,7 @@ function AppInner() {
   const handleLogout = () => {
     localStorage.removeItem(TOKEN_KEY)
     evictPhotoCache()
+    void clearDocumentOfflineCache()
     setUser(null)
     setActiveSession(null)
     setPage('dashboard')
