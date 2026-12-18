@@ -21,9 +21,13 @@ import {
 import { eq, inArray } from 'drizzle-orm'
 import { photosRepository, isPhotoEntityType } from './photos-repository'
 import { generatePhotoKeys, getPhotoStorage } from './photo-storage'
-import { documentsRepository } from './documents-repository'
-import { getDocumentStorage } from './document-storage'
+import { documentsRepository, isDocumentCategory } from './documents-repository'
+import { generateDocumentKey, getDocumentStorage } from './document-storage'
 import path from 'node:path'
+
+function isDocumentEntityType(value: unknown): value is 'weapon' | 'accessory' | 'user' {
+  return value === 'weapon' || value === 'accessory' || value === 'user'
+}
 
 const MAX_ZIP_BYTES = 250 * 1024 * 1024 // 250 MB
 const MAX_ZIP_ENTRIES = 5000
@@ -39,6 +43,21 @@ function extFromMime(mimeType: string | undefined): string {
   if (mimeType === 'image/jpeg') return 'jpg'
   if (mimeType === 'image/png') return 'png'
   return 'webp'
+}
+
+const SENSITIVE_DOCUMENT_CATEGORIES = new Set(['eft_fingerprints', 'passport_photo', 'trust'])
+
+function extFromFilename(filename: string | undefined, mimeType: string | undefined): string {
+  const safe = path.basename(filename || '')
+  const ext = path.extname(safe).replace(/^\./, '').toLowerCase().replace(/[^a-z0-9]/g, '')
+  if (ext) return ext.slice(0, 16)
+  const mime = (mimeType || '').toLowerCase()
+  if (mime === 'application/pdf') return 'pdf'
+  if (mime === 'image/jpeg') return 'jpg'
+  if (mime === 'image/png') return 'png'
+  if (mime === 'image/webp') return 'webp'
+  if (mime === 'application/octet-stream') return 'bin'
+  return 'bin'
 }
 
 function csvEscape(value: unknown): string {
@@ -143,12 +162,17 @@ app.get('/export', async (c) => {
 
 app.get('/export/full', async (c) => {
   const userId = getUserId(c)
+  const includeSensitiveRaw = c.req.query('includeSensitive')
+  const includeSensitive = !(includeSensitiveRaw === 'false' || includeSensitiveRaw === '0')
   const payload = await buildExportPayload(userId)
   const userPhotos = await photosRepository.listPhotosForUser(userId)
   const storage = getPhotoStorage()
+  const docStorage = getDocumentStorage()
+  const userDocuments = await documentsRepository.listDocumentsForUser(userId)
 
   const files: Zippable = {}
   const exportedPhotos: any[] = []
+  const exportedDocuments: any[] = []
 
   for (const p of userPhotos) {
     const ext = extFromMime(p.mimeType)
@@ -181,15 +205,43 @@ app.get('/export/full', async (c) => {
     })
   }
 
+  for (const doc of userDocuments) {
+    if (!includeSensitive && SENSITIVE_DOCUMENT_CATEGORIES.has(doc.category)) continue
+    const bytes = await docStorage.get(doc.storageKey)
+    if (!bytes) continue
+    const ext = extFromFilename(doc.originalFilename, doc.mimeType)
+    const archivePath = `documents/${doc.id}.${ext}`
+    files[archivePath] = [bytes, { level: 0 }]
+    exportedDocuments.push({
+      id: doc.id,
+      entityType: doc.entityType,
+      entityId: doc.entityId,
+      category: doc.category,
+      title: doc.title,
+      originalFilename: doc.originalFilename,
+      mimeType: doc.mimeType,
+      sizeBytes: doc.sizeBytes,
+      sha256: doc.sha256,
+      documentDate: doc.documentDate,
+      expiresAt: doc.expiresAt,
+      showInRangeWallet: doc.showInRangeWallet,
+      notes: doc.notes,
+      archivePath,
+      createdAt: doc.createdAt,
+      updatedAt: doc.updatedAt,
+    })
+  }
+
   const manifest = {
     ...payload,
     photos: exportedPhotos,
+    documents: exportedDocuments,
   }
   files['backup.json'] = [strToU8(JSON.stringify(manifest, null, 2)), { level: 6 }]
 
   const archive = zipSync(files)
   const dateStamp = new Date().toISOString().slice(0, 10)
-  return new Response(archive, {
+  return new Response(new Uint8Array(archive), {
     status: 200,
     headers: {
       'Content-Type': 'application/zip',
@@ -366,6 +418,7 @@ async function importBackupPayload(userId: number, data: any, mode: 'merge' | 'r
 
   if (mode === 'replace') {
     await photosRepository.deleteAllPhotosForUser(userId)
+    await documentsRepository.deleteAllDocumentsForUser(userId)
     const userSessionIds = (await db.select({ id: rangeDaySessions.id }).from(rangeDaySessions).where(eq(rangeDaySessions.userId, userId))).map(r => r.id)
     if (userSessionIds.length) {
       await db.delete(rangeDayStrings).where(inArray(rangeDayStrings.sessionId, userSessionIds))
@@ -391,6 +444,8 @@ async function importBackupPayload(userId: number, data: any, mode: 'merge' | 'r
   const sessionIdMap = new Map<number, number>()
   const txIdMap = new Map<number, number>()
   const scheduleIdMap = new Map<number, number>()
+  const pendingWeaponTrustDocIds = new Map<number, number>()
+  const pendingAccessoryTrustDocIds = new Map<number, number>()
 
   const existingWeapons = await db.select().from(weapons).where(eq(weapons.userId, userId))
   const weaponKey = (w: any) => `${w.name}::${w.serialNumber ?? ''}::${w.caliber}`
@@ -412,10 +467,32 @@ async function importBackupPayload(userId: number, data: any, mode: 'merge' | 'r
       cleaningIntervalRounds: w.cleaningIntervalRounds ?? null,
       cleaningIntervalDays: w.cleaningIntervalDays ?? null,
       initialRounds: w.initialRounds ?? 0,
+      purchasedAt: w.purchasedAt ? new Date(w.purchasedAt) : null,
+      vendor: w.vendor ?? null,
+      purchasePriceCents: w.purchasePriceCents ?? null,
+      fflName: w.fflName ?? null,
+      fflTransferFeeCents: w.fflTransferFeeCents ?? null,
+      orderNumber: w.orderNumber ?? null,
+      isNfa: w.isNfa === true,
+      nfaStatus: w.nfaStatus ?? null,
+      nfaType: w.nfaType ?? null,
+      nfaFormType: w.nfaFormType ?? null,
+      nfaControlNumber: w.nfaControlNumber ?? null,
+      nfaSubmittedAt: w.nfaSubmittedAt ? new Date(w.nfaSubmittedAt) : null,
+      nfaApprovedAt: w.nfaApprovedAt ? new Date(w.nfaApprovedAt) : null,
+      nfaRegistrationType: w.nfaRegistrationType ?? null,
+      nfaTrustDocumentId: null,
+      nfaEngravingText: w.nfaEngravingText ?? null,
+      nfaBarrelLength: w.nfaBarrelLength ?? null,
+      nfaOverallLength: w.nfaOverallLength ?? null,
       createdAt: w.createdAt ? new Date(w.createdAt) : new Date(),
       updatedAt: new Date(),
     }).returning()
     weaponIdMap.set(w.id, created.id)
+    if (w.nfaTrustDocumentId != null) {
+      const oldDocId = Number(w.nfaTrustDocumentId)
+      if (Number.isInteger(oldDocId)) pendingWeaponTrustDocIds.set(created.id, oldDocId)
+    }
   }
 
   const existingAmmoTypes = await db.select().from(ammoTypes).where(eq(ammoTypes.userId, userId))
@@ -471,10 +548,32 @@ async function importBackupPayload(userId: number, data: any, mode: 'merge' | 'r
       serialNumber: a.serialNumber ?? null,
       batteryType: a.batteryType ?? null,
       notes: a.notes ?? null,
+      purchasedAt: a.purchasedAt ? new Date(a.purchasedAt) : null,
+      vendor: a.vendor ?? null,
+      purchasePriceCents: a.purchasePriceCents ?? null,
+      fflName: a.fflName ?? null,
+      fflTransferFeeCents: a.fflTransferFeeCents ?? null,
+      orderNumber: a.orderNumber ?? null,
+      isNfa: a.isNfa === true,
+      nfaStatus: a.nfaStatus ?? null,
+      nfaType: a.nfaType ?? null,
+      nfaFormType: a.nfaFormType ?? null,
+      nfaControlNumber: a.nfaControlNumber ?? null,
+      nfaSubmittedAt: a.nfaSubmittedAt ? new Date(a.nfaSubmittedAt) : null,
+      nfaApprovedAt: a.nfaApprovedAt ? new Date(a.nfaApprovedAt) : null,
+      nfaRegistrationType: a.nfaRegistrationType ?? null,
+      nfaTrustDocumentId: null,
+      nfaEngravingText: a.nfaEngravingText ?? null,
+      nfaBarrelLength: a.nfaBarrelLength ?? null,
+      nfaOverallLength: a.nfaOverallLength ?? null,
       createdAt: a.createdAt ? new Date(a.createdAt) : new Date(),
       updatedAt: new Date(),
     }).returning()
     if (a.id != null) accessoryIdMap.set(a.id, created.id)
+    if (a.nfaTrustDocumentId != null) {
+      const oldDocId = Number(a.nfaTrustDocumentId)
+      if (Number.isInteger(oldDocId)) pendingAccessoryTrustDocIds.set(created.id, oldDocId)
+    }
     importedAccessoryCount++
   }
 
@@ -770,6 +869,8 @@ async function importBackupPayload(userId: number, data: any, mode: 'merge' | 'r
       weaponIdMap,
       accessoryIdMap,
       sessionIdMap,
+      pendingWeaponTrustDocIds,
+      pendingAccessoryTrustDocIds,
     },
   }
 }
@@ -846,7 +947,7 @@ app.post('/import/full', async (c) => {
   }
 
   const result = await importBackupPayload(userId, data, mode)
-  const { weaponIdMap, accessoryIdMap, sessionIdMap } = result.maps
+  const { weaponIdMap, accessoryIdMap, sessionIdMap, pendingWeaponTrustDocIds, pendingAccessoryTrustDocIds } = result.maps
 
   const photosIn: any[] = Array.isArray(data.photos) ? data.photos : []
   const storage = getPhotoStorage()
@@ -905,10 +1006,76 @@ app.post('/import/full', async (c) => {
     importedPhotoCount++
   }
 
+  const documentsIn: any[] = Array.isArray(data.documents) ? data.documents : []
+  const docStorage = getDocumentStorage()
+  const docIdMap = new Map<number, number>()
+  let importedDocumentCount = 0
+
+  for (const d of documentsIn) {
+    if (!isDocumentEntityType(d?.entityType)) continue
+    const oldEntityId = Number(d.entityId)
+    const newEntityId =
+      d.entityType === 'user'
+        ? userId
+        : d.entityType === 'weapon'
+          ? weaponIdMap.get(oldEntityId)
+          : accessoryIdMap.get(oldEntityId)
+    if (!newEntityId) continue
+
+    const archivePath = typeof d.archivePath === 'string' ? d.archivePath : ''
+    if (!archivePath || !isSafeArchivePath(archivePath) || !archivePath.startsWith('documents/')) continue
+    const bytes = entries[archivePath]
+    if (!bytes || bytes.byteLength === 0) continue
+
+    const ext = extFromFilename(d.originalFilename, d.mimeType)
+    const storageKey = generateDocumentKey(userId, ext)
+    const mimeType = typeof d.mimeType === 'string' && d.mimeType ? d.mimeType : 'application/octet-stream'
+    await docStorage.put(storageKey, bytes, mimeType)
+
+    const category = isDocumentCategory(d.category) ? d.category : 'other'
+    const safeShowInRangeWallet =
+      category === 'eft_fingerprints' || category === 'passport_photo' || mimeType === 'application/octet-stream'
+        ? false
+        : Boolean(d.showInRangeWallet)
+
+    const created = await documentsRepository.createDocument({
+      userId,
+      entityType: d.entityType,
+      entityId: newEntityId,
+      category,
+      title: typeof d.title === 'string' && d.title.trim() ? d.title : (typeof d.originalFilename === 'string' ? d.originalFilename : 'Document'),
+      originalFilename: typeof d.originalFilename === 'string' && d.originalFilename ? d.originalFilename : `document.${ext}`,
+      storageKey,
+      mimeType,
+      sizeBytes: bytes.byteLength,
+      sha256: typeof d.sha256 === 'string' ? d.sha256 : '',
+      documentDate: d.documentDate ? new Date(d.documentDate) : null,
+      expiresAt: d.expiresAt ? new Date(d.expiresAt) : null,
+      showInRangeWallet: safeShowInRangeWallet,
+      notes: typeof d.notes === 'string' ? d.notes : (d.notes ?? null),
+    })
+
+    const oldDocId = Number(d.id)
+    if (Number.isInteger(oldDocId)) docIdMap.set(oldDocId, created.id)
+    importedDocumentCount++
+  }
+
+  for (const [newWeaponId, oldDocId] of pendingWeaponTrustDocIds.entries()) {
+    const newDocId = docIdMap.get(oldDocId)
+    if (!newDocId) continue
+    await db.update(weapons).set({ nfaTrustDocumentId: newDocId, updatedAt: new Date() }).where(eq(weapons.id, newWeaponId))
+  }
+  for (const [newAccessoryId, oldDocId] of pendingAccessoryTrustDocIds.entries()) {
+    const newDocId = docIdMap.get(oldDocId)
+    if (!newDocId) continue
+    await db.update(weaponAccessories).set({ nfaTrustDocumentId: newDocId, updatedAt: new Date() }).where(eq(weaponAccessories.id, newAccessoryId))
+  }
+
   return c.json({
     imported: {
       ...result.imported,
       photos: importedPhotoCount,
+      documents: importedDocumentCount,
     },
     mode,
   })
