@@ -269,11 +269,11 @@ function buildBlueTapeMask(cv: CV, rgba: CV): CV {
     const r = src[p]
     const g = src[p + 1]
     const b = src[p + 2]
-    // Blue painter's tape: shadow-safe brightness (b >= 35) with strong cobalt-blue chroma
-    // so cool-gray indoor paper shadows are never misclassified as blue tape.
-    if (b >= 35 && b - r >= 22 && b - g >= 10) {
+    // Blue painter's tape: exposure-invariant chroma ratio so dim/shadowed indoor lanes
+    // (where b drops to 20..45) still lock cleanly while neutral gray shadows stay rejected.
+    if (b >= 18 && b - r >= 10 && b - g >= 5) {
       const minC = r < g ? r : g
-      if ((b - minC) * 100 >= b * 28) {
+      if ((b - minC) * 100 >= b * 32) {
         dst[i] = 255
       }
     }
