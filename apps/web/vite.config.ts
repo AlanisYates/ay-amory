@@ -10,6 +10,7 @@ export default defineConfig({
       '/ammo': 'http://localhost:3000',
       '/weapons': 'http://localhost:3000',
       '/photos': 'http://localhost:3000',
+      '/documents': 'http://localhost:3000',
       '/export': 'http://localhost:3000',
       '/import': 'http://localhost:3000',
     },
