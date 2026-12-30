@@ -1,4 +1,4 @@
-export type DocumentEntityType = 'weapon' | 'accessory' | 'user'
+export type DocumentEntityType = 'weapon' | 'accessory' | 'user' | 'range'
 
 export type DocumentCategory =
   | 'tax_stamp'
@@ -9,6 +9,7 @@ export type DocumentCategory =
   | 'permit'
   | 'eft_fingerprints'
   | 'passport_photo'
+  | 'membership_card'
   | 'warranty'
   | 'manual'
   | 'other'
@@ -42,6 +43,7 @@ export const DOCUMENT_CATEGORIES: { value: DocumentCategory; label: string }[] =
   { value: 'permit', label: 'Permit' },
   { value: 'eft_fingerprints', label: 'EFT / Fingerprints' },
   { value: 'passport_photo', label: 'Passport Photo' },
+  { value: 'membership_card', label: 'Membership Card' },
   { value: 'warranty', label: 'Warranty' },
   { value: 'manual', label: 'Manual' },
   { value: 'other', label: 'Other' },

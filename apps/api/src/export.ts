@@ -16,6 +16,7 @@ import {
   rangeDaySessions,
   rangeDayWeapons,
   rangeDayStrings,
+  ranges,
   type RangeDayGearPlan,
 } from '@ay-armory/db'
 import { eq, inArray } from 'drizzle-orm'
@@ -25,8 +26,8 @@ import { documentsRepository, isDocumentCategory } from './documents-repository'
 import { generateDocumentKey, getDocumentStorage } from './document-storage'
 import path from 'node:path'
 
-function isDocumentEntityType(value: unknown): value is 'weapon' | 'accessory' | 'user' {
-  return value === 'weapon' || value === 'accessory' || value === 'user'
+function isDocumentEntityType(value: unknown): value is 'weapon' | 'accessory' | 'user' | 'range' {
+  return value === 'weapon' || value === 'accessory' || value === 'user' || value === 'range'
 }
 
 const MAX_ZIP_BYTES = 250 * 1024 * 1024 // 250 MB
@@ -120,6 +121,7 @@ async function buildExportPayload(userId: number) {
     ammoTypesRows,
     txRows,
     sessionsRows,
+    rangesRows,
   ] = await Promise.all([
     db.select().from(weapons).where(eq(weapons.userId, userId)),
     db.select().from(weaponCleanings).where(eq(weaponCleanings.userId, userId)),
@@ -130,6 +132,7 @@ async function buildExportPayload(userId: number) {
     db.select().from(ammoTypes).where(eq(ammoTypes.userId, userId)),
     db.select().from(ammoTransactions).where(eq(ammoTransactions.userId, userId)),
     db.select().from(rangeDaySessions).where(eq(rangeDaySessions.userId, userId)),
+    db.select().from(ranges).where(eq(ranges.userId, userId)),
   ])
   const txIds = txRows.map(t => t.id)
   const [ledgerRows, rdWeaponsRows, rdStringsRows] = await Promise.all([
@@ -152,6 +155,7 @@ async function buildExportPayload(userId: number) {
     rangeDaySessions: sessionsRows,
     rangeDayWeapons: rdWeaponsRows,
     rangeDayStrings: rdStringsRows,
+    ranges: rangesRows,
   }
 }
 
@@ -415,6 +419,7 @@ async function importBackupPayload(userId: number, data: any, mode: 'merge' | 'r
   const sessionsIn: any[] = Array.isArray(data.rangeDaySessions) ? data.rangeDaySessions : []
   const rdWeaponsIn: any[] = Array.isArray(data.rangeDayWeapons) ? data.rangeDayWeapons : []
   const rdStringsIn: any[] = Array.isArray(data.rangeDayStrings) ? data.rangeDayStrings : []
+  const rangesIn: any[] = Array.isArray(data.ranges) ? data.ranges : []
 
   if (mode === 'replace') {
     await photosRepository.deleteAllPhotosForUser(userId)
@@ -433,6 +438,7 @@ async function importBackupPayload(userId: number, data: any, mode: 'merge' | 'r
     if (userTxIds.length) await db.delete(ammoLedgerEntries).where(inArray(ammoLedgerEntries.transactionId, userTxIds))
     await db.delete(ammoTransactions).where(eq(ammoTransactions.userId, userId))
     await db.delete(rangeDaySessions).where(eq(rangeDaySessions.userId, userId))
+    await db.delete(ranges).where(eq(ranges.userId, userId))
     await db.delete(weapons).where(eq(weapons.userId, userId))
     await db.delete(ammoTypes).where(eq(ammoTypes.userId, userId))
   }
@@ -441,11 +447,56 @@ async function importBackupPayload(userId: number, data: any, mode: 'merge' | 'r
   const ammoTypeIdMap = new Map<number, number>()
   const magazineIdMap = new Map<number, number>()
   const accessoryIdMap = new Map<number, number>()
+  const rangeIdMap = new Map<number, number>()
   const sessionIdMap = new Map<number, number>()
   const txIdMap = new Map<number, number>()
   const scheduleIdMap = new Map<number, number>()
   const pendingWeaponTrustDocIds = new Map<number, number>()
   const pendingAccessoryTrustDocIds = new Map<number, number>()
+  const pendingRangeCardPhotoDocIds = new Map<number, number>()
+
+  const existingRanges = await db.select().from(ranges).where(eq(ranges.userId, userId))
+  for (const r of rangesIn) {
+    if (!r || typeof r.name !== 'string' || !r.name.trim()) continue
+    const match = mode === 'merge'
+      ? existingRanges.find(er => er.name.toLowerCase() === r.name.trim().toLowerCase())
+      : undefined
+    if (match) {
+      rangeIdMap.set(r.id, match.id)
+      continue
+    }
+    const [created] = await db.insert(ranges).values({
+      userId,
+      name: r.name.trim(),
+      address: r.address ?? null,
+      phone: r.phone ?? null,
+      environment: r.environment === 'outdoor' || r.environment === 'both' ? r.environment : 'indoor',
+      isHome: Boolean(r.isHome),
+      ruleTags: Array.isArray(r.ruleTags) ? r.ruleTags.filter((t: unknown): t is string => typeof t === 'string') : [],
+      caliberLimits: r.caliberLimits ?? null,
+      bookingUrl: r.bookingUrl ?? null,
+      hours: r.hours ?? null,
+      notes: r.notes ?? null,
+      hasMembership: Boolean(r.hasMembership),
+      membershipTier: r.membershipTier ?? null,
+      memberId: r.memberId ?? null,
+      barcodeValue: r.barcodeValue ?? null,
+      barcodeFormat: r.barcodeFormat === 'code128' || r.barcodeFormat === 'qr' ? r.barcodeFormat : 'code39',
+      billingCycle: ['monthly', '6_month', 'annual', 'lifetime'].includes(r.billingCycle) ? r.billingCycle : null,
+      membershipCostCents: typeof r.membershipCostCents === 'number' ? r.membershipCostCents : null,
+      autoRenew: Boolean(r.autoRenew),
+      renewalDate: r.renewalDate ? new Date(r.renewalDate) : null,
+      waiverExpiresAt: r.waiverExpiresAt ? new Date(r.waiverExpiresAt) : null,
+      perks: r.perks ?? null,
+      cardPhotoDocumentId: null,
+      createdAt: r.createdAt ? new Date(r.createdAt) : new Date(),
+      updatedAt: r.updatedAt ? new Date(r.updatedAt) : new Date(),
+    }).returning()
+    rangeIdMap.set(r.id, created.id)
+    if (r.cardPhotoDocumentId != null && Number.isInteger(Number(r.cardPhotoDocumentId))) {
+      pendingRangeCardPhotoDocIds.set(created.id, Number(r.cardPhotoDocumentId))
+    }
+  }
 
   const existingWeapons = await db.select().from(weapons).where(eq(weapons.userId, userId))
   const weaponKey = (w: any) => `${w.name}::${w.serialNumber ?? ''}::${w.caliber}`
@@ -632,6 +683,7 @@ async function importBackupPayload(userId: number, data: any, mode: 'merge' | 'r
       : null
     const [created] = await db.insert(rangeDaySessions).values({
       userId,
+      rangeId: s.rangeId != null ? (rangeIdMap.get(Number(s.rangeId)) ?? null) : null,
       note: s.note ?? null,
       status,
       startedAt: isStaged ? null : (s.startedAt ? new Date(s.startedAt) : new Date()),
@@ -862,15 +914,18 @@ async function importBackupPayload(userId: number, data: any, mode: 'merge' | 'r
       weaponMagazines: importedMagazineCount,
       weaponAccessories: importedAccessoryCount,
       ammoTypes: ammoTypeIdMap.size,
+      ranges: rangeIdMap.size,
       rangeDaySessions: sessionIdMap.size,
       transactions: txIdMap.size,
     },
     maps: {
       weaponIdMap,
       accessoryIdMap,
+      rangeIdMap,
       sessionIdMap,
       pendingWeaponTrustDocIds,
       pendingAccessoryTrustDocIds,
+      pendingRangeCardPhotoDocIds,
     },
   }
 }
@@ -947,7 +1002,7 @@ app.post('/import/full', async (c) => {
   }
 
   const result = await importBackupPayload(userId, data, mode)
-  const { weaponIdMap, accessoryIdMap, sessionIdMap, pendingWeaponTrustDocIds, pendingAccessoryTrustDocIds } = result.maps
+  const { weaponIdMap, accessoryIdMap, rangeIdMap, sessionIdMap, pendingWeaponTrustDocIds, pendingAccessoryTrustDocIds, pendingRangeCardPhotoDocIds } = result.maps
 
   const photosIn: any[] = Array.isArray(data.photos) ? data.photos : []
   const storage = getPhotoStorage()
@@ -1019,7 +1074,9 @@ app.post('/import/full', async (c) => {
         ? userId
         : d.entityType === 'weapon'
           ? weaponIdMap.get(oldEntityId)
-          : accessoryIdMap.get(oldEntityId)
+          : d.entityType === 'range'
+            ? rangeIdMap.get(oldEntityId)
+            : accessoryIdMap.get(oldEntityId)
     if (!newEntityId) continue
 
     const archivePath = typeof d.archivePath === 'string' ? d.archivePath : ''
@@ -1069,6 +1126,11 @@ app.post('/import/full', async (c) => {
     const newDocId = docIdMap.get(oldDocId)
     if (!newDocId) continue
     await db.update(weaponAccessories).set({ nfaTrustDocumentId: newDocId, updatedAt: new Date() }).where(eq(weaponAccessories.id, newAccessoryId))
+  }
+  for (const [newRangeId, oldDocId] of pendingRangeCardPhotoDocIds.entries()) {
+    const newDocId = docIdMap.get(oldDocId)
+    if (!newDocId) continue
+    await db.update(ranges).set({ cardPhotoDocumentId: newDocId, updatedAt: new Date() }).where(eq(ranges.id, newRangeId))
   }
 
   return c.json({

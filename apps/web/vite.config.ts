@@ -11,6 +11,7 @@ export default defineConfig({
       '/weapons': 'http://localhost:3000',
       '/photos': 'http://localhost:3000',
       '/documents': 'http://localhost:3000',
+      '/ranges': 'http://localhost:3000',
       '/export': 'http://localhost:3000',
       '/import': 'http://localhost:3000',
     },

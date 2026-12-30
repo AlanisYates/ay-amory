@@ -3,6 +3,7 @@ import {
   documents,
   weapons,
   weaponAccessories,
+  ranges,
   type DocumentEntityType,
   type DocumentCategory,
 } from '@ay-armory/db'
@@ -11,7 +12,7 @@ import { getDocumentStorage } from './document-storage'
 
 export type DocumentRow = typeof documents.$inferSelect
 
-export const VALID_DOCUMENT_ENTITY_TYPES = new Set<DocumentEntityType>(['weapon', 'accessory', 'user'])
+export const VALID_DOCUMENT_ENTITY_TYPES = new Set<DocumentEntityType>(['weapon', 'accessory', 'user', 'range'])
 export const VALID_DOCUMENT_CATEGORIES = new Set<DocumentCategory>([
   'tax_stamp',
   'receipt',
@@ -21,6 +22,7 @@ export const VALID_DOCUMENT_CATEGORIES = new Set<DocumentCategory>([
   'permit',
   'eft_fingerprints',
   'passport_photo',
+  'membership_card',
   'warranty',
   'manual',
   'other',
@@ -84,6 +86,13 @@ export const documentsRepository = {
         .select({ id: weaponAccessories.id })
         .from(weaponAccessories)
         .where(and(eq(weaponAccessories.id, entityId), eq(weaponAccessories.userId, userId)))
+      return Boolean(row)
+    }
+    if (entityType === 'range') {
+      const [row] = await db
+        .select({ id: ranges.id })
+        .from(ranges)
+        .where(and(eq(ranges.id, entityId), eq(ranges.userId, userId)))
       return Boolean(row)
     }
     return false

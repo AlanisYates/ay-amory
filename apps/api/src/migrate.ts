@@ -201,6 +201,42 @@ export async function ensureSchema(): Promise<void> {
     await db.execute(sql.raw(`ALTER TABLE ${table} ADD COLUMN IF NOT EXISTS nfa_overall_length TEXT`))
   }
 
+  // Saved ranges & digital membership passes (Phase 2).
+  await db.execute(
+    sql.raw(`CREATE TABLE IF NOT EXISTS "ranges" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "user_id" integer NOT NULL,
+      "name" text NOT NULL,
+      "address" text,
+      "phone" text,
+      "environment" text DEFAULT 'indoor' NOT NULL,
+      "is_home" boolean DEFAULT false NOT NULL,
+      "rule_tags" json DEFAULT '[]'::json NOT NULL,
+      "caliber_limits" text,
+      "booking_url" text,
+      "hours" text,
+      "notes" text,
+      "has_membership" boolean DEFAULT false NOT NULL,
+      "membership_tier" text,
+      "member_id" text,
+      "barcode_value" text,
+      "barcode_format" text DEFAULT 'code39' NOT NULL,
+      "billing_cycle" text,
+      "membership_cost_cents" integer,
+      "auto_renew" boolean DEFAULT false NOT NULL,
+      "renewal_date" timestamp,
+      "waiver_expires_at" timestamp,
+      "perks" text,
+      "card_photo_document_id" integer,
+      "created_at" timestamp DEFAULT now() NOT NULL,
+      "updated_at" timestamp DEFAULT now() NOT NULL
+    )`),
+  )
+  await db.execute(
+    sql.raw(`CREATE INDEX IF NOT EXISTS "ranges_user_idx" ON "ranges" USING btree ("user_id")`),
+  )
+  await db.execute(sql.raw(`ALTER TABLE range_day_sessions ADD COLUMN IF NOT EXISTS range_id INTEGER`))
+
   // Foreign keys (kept out of the baseline migration file because the
   // migrator splits statements on semicolons; these run as single statements).
   for (const ddl of FK_CONSTRAINTS) {
@@ -305,4 +341,7 @@ const FK_CONSTRAINTS = [
   `ALTER TABLE "documents" ADD CONSTRAINT "documents_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action`,
   `ALTER TABLE "weapons" ADD CONSTRAINT "weapons_nfa_trust_document_id_documents_id_fk" FOREIGN KEY ("nfa_trust_document_id") REFERENCES "public"."documents"("id") ON DELETE set null ON UPDATE no action`,
   `ALTER TABLE "weapon_accessories" ADD CONSTRAINT "weapon_accessories_nfa_trust_document_id_documents_id_fk" FOREIGN KEY ("nfa_trust_document_id") REFERENCES "public"."documents"("id") ON DELETE set null ON UPDATE no action`,
+  `ALTER TABLE "ranges" ADD CONSTRAINT "ranges_user_id_users_id_fk" FOREIGN KEY ("user_id") REFERENCES "public"."users"("id") ON DELETE cascade ON UPDATE no action`,
+  `ALTER TABLE "ranges" ADD CONSTRAINT "ranges_card_photo_document_id_documents_id_fk" FOREIGN KEY ("card_photo_document_id") REFERENCES "public"."documents"("id") ON DELETE set null ON UPDATE no action`,
+  `ALTER TABLE "range_day_sessions" ADD CONSTRAINT "range_day_sessions_range_id_ranges_id_fk" FOREIGN KEY ("range_id") REFERENCES "public"."ranges"("id") ON DELETE set null ON UPDATE no action`,
 ]

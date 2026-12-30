@@ -5,6 +5,7 @@ import ammo from './ammo'
 import weapons from './weapons'
 import photos from './photos'
 import documents from './documents'
+import ranges from './ranges'
 import exportApp from './export'
 import { runStartupMigrations } from './migrate'
 
@@ -25,6 +26,7 @@ app.route('/ammo', ammo)
 app.route('/weapons', weapons)
 app.route('/photos', photos)
 app.route('/documents', documents)
+app.route('/ranges', ranges)
 app.route('/', exportApp)
 
 export default app

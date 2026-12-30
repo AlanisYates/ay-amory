@@ -6,7 +6,9 @@ import {
   type DocumentItem,
 } from '../lib/documentsApi'
 import { isCacheableForRange } from '../lib/documentOfflineCache'
+import { effectiveBarcodeValue, formatShortUtcDate, type SavedRange } from '../lib/rangesApi'
 import { DocumentViewerModal } from './DocumentSection'
+import { BarcodeVector, RangePassScanSheet } from './RangePassScanSheet'
 
 export type RangeDocNfaItem = {
   id: number
@@ -64,6 +66,7 @@ function isExpiringSoon(expiresAt: string | null | undefined, days = 30): boolea
 export function RangeDayPaperworkSheet({
   open,
   onClose,
+  activeRange,
   nfaItems,
   trustDocs,
   walletDocs,
@@ -73,6 +76,7 @@ export function RangeDayPaperworkSheet({
 }: {
   open: boolean
   onClose: () => void
+  activeRange?: SavedRange | null
   nfaItems: RangeDocNfaItem[]
   trustDocs: DocumentItem[]
   walletDocs: DocumentItem[]
@@ -81,6 +85,7 @@ export function RangeDayPaperworkSheet({
   caching: boolean
 }) {
   const [viewerDoc, setViewerDoc] = useState<DocumentItem | null>(null)
+  const [scanOpen, setScanOpen] = useState(false)
 
   useEffect(() => {
     if (!open) return
@@ -164,6 +169,51 @@ export function RangeDayPaperworkSheet({
         </div>
 
         <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-6">
+          {activeRange && activeRange.hasMembership && (
+            <section>
+              <div className="flex items-center justify-between gap-2 mb-3">
+                <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
+                  Range Membership Pass
+                </p>
+                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                  Offline Ready
+                </span>
+              </div>
+              <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/15 p-4 space-y-3">
+                <div className="flex items-start justify-between gap-3 flex-wrap">
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">{activeRange.name}</p>
+                      {activeRange.membershipTier && (
+                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                          {activeRange.membershipTier}
+                        </span>
+                      )}
+                    </div>
+                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                      {activeRange.memberId ? `ID: ${activeRange.memberId}` : 'Membership pass'}
+                      {activeRange.renewalDate ? ` · Renews ${formatShortUtcDate(activeRange.renewalDate)}` : ''}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setScanOpen(true)}
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 cursor-pointer shrink-0"
+                  >
+                    Scan Boost Fullscreen
+                  </button>
+                </div>
+                {effectiveBarcodeValue(activeRange) && (
+                  <BarcodeVector
+                    value={effectiveBarcodeValue(activeRange)}
+                    format={activeRange.barcodeFormat}
+                    compact
+                  />
+                )}
+              </div>
+            </section>
+          )}
+
           <section>
             <div className="flex items-center justify-between gap-2 mb-3">
               <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Packed NFA Items</p>
@@ -233,6 +283,10 @@ export function RangeDayPaperworkSheet({
           canEdit={false}
         />
       )}
+      <RangePassScanSheet
+        range={scanOpen ? (activeRange ?? null) : null}
+        onClose={() => setScanOpen(false)}
+      />
     </div>
   )
 }

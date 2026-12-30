@@ -3,6 +3,17 @@ import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContai
 import { OnboardingHomeCard, OnboardingWizard, isOnboardingDismissed, dismissOnboarding, type OnboardingStep } from './components/OnboardingWizard'
 import { ToolsHub } from './components/ToolsHub'
 import { DocumentsVaultPage } from './components/DocumentsVaultPage'
+import { RangesHubPage } from './components/RangesHubPage'
+import { RangePassScanSheet } from './components/RangePassScanSheet'
+import {
+  listRanges,
+  checkAmmoAgainstRangeRules,
+  rangeRuleLabel,
+  rangeRuleTone,
+  rangeEnvironmentLabel,
+  effectiveBarcodeValue,
+  type SavedRange,
+} from './lib/rangesApi'
 import { AuthImage, evictPhotoCache } from './components/AuthImage'
 import { PhotoGallery, fetchPrimaryPhotos, uploadCompressedPhoto, type PhotoItem, type PrimaryPhotoMap } from './components/PhotoGallery'
 import { DocumentSection, DocumentViewerModal } from './components/DocumentSection'
@@ -223,7 +234,7 @@ function computePackingProgress(detail: {
 }
 
 type RangeDaySession = {
-  id: number; note: string | null; startedAt: string | null; endedAt: string | null
+  id: number; rangeId?: number | null; note: string | null; startedAt: string | null; endedAt: string | null
   status?: 'staged' | 'active' | 'ended'
   bag?: BagItem[]; weapons?: Weapon[]; strings?: RangeDayString[]; gunLoaded?: GunLoaded[]
   rangeGear?: RangeDayGearPlan | null
@@ -1312,6 +1323,7 @@ type AmmoRow = { ammoTypeId: number; quantity: number }
 
 type StageInitial = {
   id?: number
+  rangeId?: number | null
   note: string | null
   weaponIds: number[]
   ammo: { ammoTypeId: number; quantity: number }[]
@@ -1323,6 +1335,7 @@ type StageInitial = {
 function packDetailToInit(id: number, d: any): StageInitial {
   return {
     id,
+    rangeId: d.rangeId ?? null,
     note: d.note ?? null,
     weaponIds: (d.weapons ?? []).map((w: any) => w.id),
     ammo: (d.bag ?? []).map((b: any) => ({ ammoTypeId: b.ammoTypeId, quantity: b.inBag ?? b.taken ?? b.quantity ?? 0 })),
@@ -1489,6 +1502,9 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
 }) {
   const [step, setStep] = useState<1 | 2>(initial?.id != null ? 2 : 1)
   const [note, setNote] = useState(initial?.note ?? '')
+  const [savedRanges, setSavedRanges] = useState<SavedRange[]>([])
+  const [selectedRangeId, setSelectedRangeId] = useState<number | null>(initial?.rangeId ?? null)
+  const [showAllRanges, setShowAllRanges] = useState(false)
   const [selectedWeapons, setSelectedWeapons] = useState<number[]>(initial?.weaponIds ?? [])
   const [ammoTypes, setAmmoTypes] = useState<AmmoType[]>([])
   const [weapons, setWeapons] = useState<Weapon[]>([])
@@ -1529,7 +1545,8 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
       apiFetch('/weapons/gear-summary'),
       apiFetch('/weapons/maintenance-summary'),
       apiFetch('/weapons/firing-summary'),
-    ]).then(async ([t, w, i, g, m, f]) => {
+      listRanges().catch(() => [] as SavedRange[]),
+    ]).then(async ([t, w, i, g, m, f, rngs]) => {
       if (cancelled) return
       const types: AmmoType[] = t.ok ? await t.json() : []
       const wps: Weapon[] = w.ok ? await w.json() : []
@@ -1548,6 +1565,14 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
       setGearSummary(gear)
       setMaintSummary(maint ?? {})
       setFiringTotals(totals)
+      setSavedRanges(rngs)
+      if (initial == null) {
+        const homeRange = rngs.find((r) => r.isHome) ?? null
+        if (homeRange) {
+          setSelectedRangeId(homeRange.id)
+          setNote((prev) => (prev.trim() === '' ? homeRange.name : prev))
+        }
+      }
 
       // Initialize magazine quantities from existing rangeGear when editing, or owned quantity for pre-selected weapons
       const nextMagQty: Record<number, number> = {}
@@ -1651,6 +1676,29 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
     })
   }, [weapons, selectedWeapons, gearSummary, selectedAccIds])
 
+  const selectedRange = useMemo(
+    () => (selectedRangeId != null ? savedRanges.find((r) => r.id === selectedRangeId) ?? null : null),
+    [savedRanges, selectedRangeId],
+  )
+
+  useEffect(() => {
+    const needsPass = Boolean(selectedRange?.hasMembership)
+    const label = selectedRange ? `${selectedRange.name} Membership Pass` : 'Range Membership Pass'
+    setSelectedEssentials((prev) => {
+      const idx = prev.findIndex((e) => e.id === 'range-membership-pass')
+      if (needsPass) {
+        if (idx !== -1) {
+          if (prev[idx].label === label) return prev
+          return prev.map((e, i) => (i === idx ? { ...e, label } : e))
+        }
+        return [...prev, { id: 'range-membership-pass', label, packed: false }]
+      }
+      if (idx === -1) return prev
+      if (prev[idx].packed) return prev
+      return prev.filter((e) => e.id !== 'range-membership-pass')
+    })
+  }, [selectedRange])
+
   const buildRangeGearPlan = (): RangeDayGearPlan => {
     const prevMagPacked = new Map((initial?.rangeGear?.magazines ?? []).map(m => [m.magazineId, m.packed]))
     const prevAccPacked = new Map((initial?.rangeGear?.accessories ?? []).map(a => [a.accessoryId, a.packed]))
@@ -1740,7 +1788,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
   }
   const packPayload = () => {
     const ammo = rows.filter(r => r.quantity > 0)
-    return { note: note || null, ammo, weapons: selectedWeapons, rangeGear: buildRangeGearPlan() }
+    return { rangeId: selectedRangeId, note: note || null, ammo, weapons: selectedWeapons, rangeGear: buildRangeGearPlan() }
   }
   const doStage = async () => {
     const err = validatePack()
@@ -1823,8 +1871,152 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
               <div className="flex flex-col gap-8">
                 <Reveal>
                   <p className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">1 · Where to</p>
-                  <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-3">Give this range day a name — usually where you&apos;re shooting.</p>
-                  <input type="text" autoFocus placeholder="e.g. Burro Canyon" value={note}
+                  <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-3">
+                    {savedRanges.length > 0
+                      ? 'Pick a saved range for automatic ammo-rule checks & pass quick-access, or choose a custom location.'
+                      : 'Give this range day a name — usually where you’re shooting.'}
+                  </p>
+                  {savedRanges.length > 0 && (() => {
+                    const homeRange = savedRanges.find((r) => r.isHome) ?? null
+                    const otherRanges = savedRanges.filter((r) => r.id !== homeRange?.id)
+                    const visibleOthers = showAllRanges ? otherRanges : otherRanges.slice(0, 4)
+                    const selectSavedRange = (r: SavedRange) => {
+                      const prevRange = savedRanges.find((x) => x.id === selectedRangeId)
+                      setSelectedRangeId(r.id)
+                      setNote((prev) => (!prev.trim() || (prevRange && prev.trim() === prevRange.name) ? r.name : prev))
+                    }
+                    const selectCustom = () => {
+                      const prevRange = savedRanges.find((x) => x.id === selectedRangeId)
+                      setSelectedRangeId(null)
+                      setNote((prev) => (prevRange && prev.trim() === prevRange.name ? '' : prev))
+                    }
+                    return (
+                      <div className="space-y-3 mb-3">
+                        {homeRange && (
+                          <button
+                            type="button"
+                            onClick={() => selectSavedRange(homeRange)}
+                            className={`w-full text-left rounded-2xl border p-4 transition-[colors,transform] active:scale-[0.99] cursor-pointer ${
+                              selectedRangeId === homeRange.id
+                                ? 'border-amber-500 bg-amber-50/60 dark:bg-amber-950/20 ring-1 ring-amber-500'
+                                : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:border-amber-400'
+                            }`}
+                          >
+                            <div className="flex items-start justify-between gap-2">
+                              <div className="min-w-0">
+                                <div className="flex items-center gap-2 flex-wrap">
+                                  <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                                    ★ Home Range
+                                  </span>
+                                  <span className="text-[10px] font-medium px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300">
+                                    {rangeEnvironmentLabel(homeRange.environment)}
+                                  </span>
+                                  {homeRange.hasMembership && (
+                                    <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                                      Pass Ready{homeRange.memberId ? ` · ${homeRange.memberId}` : ''}
+                                    </span>
+                                  )}
+                                </div>
+                                <p className="text-base font-semibold text-neutral-900 dark:text-neutral-100 mt-1.5">{homeRange.name}</p>
+                                {homeRange.address && (
+                                  <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 truncate">{homeRange.address}</p>
+                                )}
+                              </div>
+                              <span className={`w-5 h-5 rounded-full border flex items-center justify-center text-[11px] shrink-0 ${
+                                selectedRangeId === homeRange.id
+                                  ? 'bg-amber-500 text-white border-amber-500'
+                                  : 'border-neutral-300 dark:border-neutral-600 text-transparent'
+                              }`}>✓</span>
+                            </div>
+                            {homeRange.ruleTags.length > 0 && (
+                              <div className="mt-2.5 flex flex-wrap gap-1.5">
+                                {homeRange.ruleTags.map((tag) => (
+                                  <span
+                                    key={tag}
+                                    className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${
+                                      rangeRuleTone(tag) === 'warn'
+                                        ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'
+                                        : rangeRuleTone(tag) === 'good'
+                                          ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300'
+                                          : 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300'
+                                    }`}
+                                  >
+                                    {rangeRuleLabel(tag)}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                          </button>
+                        )}
+
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                          {visibleOthers.map((r) => {
+                            const active = selectedRangeId === r.id
+                            return (
+                              <button
+                                key={r.id}
+                                type="button"
+                                onClick={() => selectSavedRange(r)}
+                                className={`text-left rounded-xl border p-3.5 transition-[colors,transform] active:scale-[0.985] cursor-pointer ${
+                                  active
+                                    ? 'border-black bg-neutral-50 dark:bg-neutral-800 ring-1 ring-black dark:border-white dark:ring-white'
+                                    : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:border-neutral-400'
+                                }`}
+                              >
+                                <div className="flex items-start justify-between gap-2">
+                                  <div className="min-w-0">
+                                    <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 truncate">{r.name}</p>
+                                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                                      {rangeEnvironmentLabel(r.environment)}
+                                      {r.hasMembership ? ' · Member Pass' : ''}
+                                    </p>
+                                  </div>
+                                  <span className={`w-4 h-4 rounded-full border flex items-center justify-center text-[10px] shrink-0 ${
+                                    active ? 'bg-black text-white border-black dark:bg-white dark:text-black dark:border-white' : 'border-neutral-300 dark:border-neutral-600 text-transparent'
+                                  }`}>✓</span>
+                                </div>
+                                {r.ruleTags.length > 0 && (
+                                  <div className="mt-2 flex flex-wrap gap-1">
+                                    {r.ruleTags.slice(0, 3).map((tag) => (
+                                      <span key={tag} className="text-[10px] px-1.5 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300">
+                                        {rangeRuleLabel(tag)}
+                                      </span>
+                                    ))}
+                                  </div>
+                                )}
+                              </button>
+                            )
+                          })}
+
+                          <button
+                            type="button"
+                            onClick={selectCustom}
+                            className={`text-left rounded-xl border border-dashed p-3.5 transition cursor-pointer ${
+                              selectedRangeId === null
+                                ? 'border-black bg-neutral-50 dark:bg-neutral-800 dark:border-white'
+                                : 'border-neutral-300 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:border-neutral-400'
+                            }`}
+                          >
+                            <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">+ Custom / Other Location</p>
+                            <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                              Outdoor spot, BLM land, or a one-off range
+                            </p>
+                          </button>
+                        </div>
+
+                        {otherRanges.length > 4 && (
+                          <button
+                            type="button"
+                            onClick={() => setShowAllRanges((v) => !v)}
+                            className="text-xs font-medium text-neutral-500 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-neutral-100 cursor-pointer"
+                          >
+                            {showAllRanges ? 'Show fewer ranges' : `Show all ${savedRanges.length} saved ranges`}
+                          </button>
+                        )}
+                      </div>
+                    )
+                  })()}
+                  <input type="text" autoFocus={savedRanges.length === 0} placeholder={selectedRange ? `Session name / note (e.g. ${selectedRange.name} Friday)` : 'e.g. Burro Canyon'} value={note}
                     onChange={e => setNote(e.target.value)}
                     className="w-full px-4 py-3 border border-neutral-300 dark:border-neutral-600 rounded-xl text-base bg-white dark:bg-neutral-900" />
                 </Reveal>
@@ -1864,6 +2056,26 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
                 <Reveal delay={120}>
                   <p className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-2">3 · Ammo</p>
                   <p className="text-sm text-neutral-500 dark:text-neutral-400 mb-3">Filtered to the calibers of your guns{selectedWeapons.length === 0 ? ' — pick a gun above to narrow it down' : ''}.</p>
+                  {selectedRange && selectedRange.ruleTags.length > 0 && (() => {
+                    const packedRuleConflicts = rows
+                      .filter((r) => r.quantity > 0)
+                      .map((r) => {
+                        const t = ammoTypes.find((x) => x.id === r.ammoTypeId)
+                        if (!t) return null
+                        const warns = checkAmmoAgainstRangeRules(t, selectedRange.ruleTags)
+                        return warns.length > 0 ? { name: t.name, warns } : null
+                      })
+                      .filter((x): x is { name: string; warns: string[] } => x !== null)
+                    if (packedRuleConflicts.length === 0) return null
+                    return (
+                      <div className="mb-3 rounded-xl border border-amber-300 dark:border-amber-700/70 bg-amber-50/80 dark:bg-amber-950/25 px-3.5 py-2.5 text-xs text-amber-900 dark:text-amber-200">
+                        <p className="font-semibold">Heads up — {selectedRange.name} ammo rules</p>
+                        <p className="mt-0.5 text-amber-800 dark:text-amber-300">
+                          {packedRuleConflicts.map((c) => `${c.name} (${c.warns.join(', ')})`).join(' · ')}. Double-check before heading out — you can still pack it if allowed.
+                        </p>
+                      </div>
+                    )
+                  })()}
                   <div>
                   {ammoStepTypes.length === 0 ? (
                     <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-2">
@@ -1879,17 +2091,27 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
                         const qty = row?.quantity ?? 0
                         const avail = availableFor(t.id)
                         const over = qty > avail
+                        const ruleWarnings = selectedRange ? checkAmmoAgainstRangeRules(t, selectedRange.ruleTags) : []
                         return (
                           <div key={t.id}
                             onClick={() => { if (!inCart) toggleAmmo(t.id) }}
                             className={`rounded-xl border p-4 flex items-center justify-between gap-3 transition-colors cursor-pointer ${
-                              inCart ? 'border-black bg-neutral-50 dark:bg-neutral-800' : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:border-neutral-400'
+                              inCart
+                                ? ruleWarnings.length > 0
+                                  ? 'border-amber-500 bg-amber-50/40 dark:bg-amber-950/20'
+                                  : 'border-black bg-neutral-50 dark:bg-neutral-800'
+                                : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:border-neutral-400'
                             }`}>
                             <div>
                               <p className="font-semibold text-neutral-900 dark:text-neutral-100">{t.name}</p>
-                              <div className="flex items-center gap-2 mt-1">
+                              <div className="flex items-center gap-2 mt-1 flex-wrap">
                                 <span className={`text-xs px-2 py-0.5 rounded-full ${over ? 'bg-red-100 text-red-700' : 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400'}`}>{t.caliber}</span>
                                 <span className={`text-xs ${over ? 'text-red-500' : 'text-neutral-400 dark:text-neutral-500'}`}>{avail.toLocaleString()} in storage</span>
+                                {ruleWarnings.map((w) => (
+                                  <span key={w} className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                                    ⚠ {w}
+                                  </span>
+                                ))}
                               </div>
                             </div>
                             {inCart ? (
@@ -3995,6 +4217,7 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
   const [paperworkDocs, setPaperworkDocs] = useState<DocumentItem[]>([])
   const [paperworkCachedIds, setPaperworkCachedIds] = useState<Set<number>>(new Set())
   const [paperworkCaching, setPaperworkCaching] = useState(false)
+  const [savedRanges, setSavedRanges] = useState<SavedRange[]>([])
   const [gearAccessoriesAll, setGearAccessoriesAll] = useState<WeaponAccessory[]>([])
   const activeTargetKey = `ay-armory-active-target:${initialSession.id}`
   const [activeTarget, setActiveTarget] = useState<number>(() => {
@@ -4016,6 +4239,9 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
     fetchPrimaryPhotos('weapon').then((map) => {
       if (!cancelled) setWeaponPhotos(map)
     })
+    listRanges().then((rngs) => {
+      if (!cancelled) setSavedRanges(rngs)
+    }).catch(() => {})
     return () => { cancelled = true }
   }, [])
 
@@ -4249,13 +4475,22 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
     return Array.from(byId.values()).sort((a, b) => a.category.localeCompare(b.category) || a.title.localeCompare(b.title))
   }, [paperworkDocs, weapons, packedNfaAccessories, paperworkTrustDocs])
 
+  const activeRange = useMemo(
+    () => (session.rangeId != null ? savedRanges.find((r) => r.id === session.rangeId) ?? null : null),
+    [savedRanges, session.rangeId],
+  )
+
   const paperworkAllRelevantDocs = useMemo(() => {
     const map = new Map<number, DocumentItem>()
     for (const item of paperworkNfaItems) if (item.stampDoc) map.set(item.stampDoc.id, item.stampDoc)
     for (const d of paperworkTrustDocs) map.set(d.id, d)
     for (const d of paperworkWalletDocs) map.set(d.id, d)
+    if (activeRange?.cardPhotoDocumentId) {
+      const cardDoc = paperworkDocs.find((d) => d.id === activeRange.cardPhotoDocumentId)
+      if (cardDoc) map.set(cardDoc.id, cardDoc)
+    }
     return Array.from(map.values())
-  }, [paperworkNfaItems, paperworkTrustDocs, paperworkWalletDocs])
+  }, [paperworkNfaItems, paperworkTrustDocs, paperworkWalletDocs, activeRange, paperworkDocs])
 
   useEffect(() => {
     let cancelled = false
@@ -4286,8 +4521,9 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
   }
 
   const packedNfaItemCount = weapons.filter((w) => w.isNfa).length + packedNfaAccessories.length
-  const hasPaperwork = packedNfaItemCount > 0 || paperworkWalletDocs.length > 0 || paperworkTrustDocs.length > 0
-  const paperworkButtonCount = paperworkNfaItems.filter((i) => i.stampDoc).length + paperworkTrustDocs.length + paperworkWalletDocs.length
+  const hasRangePass = Boolean(activeRange?.hasMembership)
+  const hasPaperwork = hasRangePass || packedNfaItemCount > 0 || paperworkWalletDocs.length > 0 || paperworkTrustDocs.length > 0
+  const paperworkButtonCount = paperworkNfaItems.filter((i) => i.stampDoc).length + paperworkTrustDocs.length + paperworkWalletDocs.length + (hasRangePass ? 1 : 0)
   const nfaDocCountForWeapon = (weaponId: number) => paperworkDocs.filter((d) => d.entityType === 'weapon' && d.entityId === weaponId && d.category === 'tax_stamp').length
   const nfaMountedCountForWeapon = (weaponId: number) => packedNfaAccessories.filter(({ plan }) => plan.weaponId === weaponId && plan.mounted).length
 
@@ -4510,9 +4746,9 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
                 type="button"
                 onClick={() => setPaperworkOpen(true)}
                 className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/20 text-amber-800 dark:text-amber-300 text-xs font-medium hover:bg-amber-100 dark:hover:bg-amber-950/40 cursor-pointer"
-                title="Open range day paperwork"
+                title="Open range pass & paperwork"
               >
-                <span>NFA Docs</span>
+                <span>{hasRangePass ? (packedNfaItemCount > 0 ? 'Pass & Docs' : 'Range Pass') : 'NFA Docs'}</span>
                 <span className="tabular-nums text-[11px] px-1.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-900/40">{paperworkButtonCount || packedNfaItemCount}</span>
               </button>
             )}
@@ -5004,6 +5240,17 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
           </section>
         )}
       </main>
+      <RangeDayPaperworkSheet
+        open={paperworkOpen}
+        onClose={() => setPaperworkOpen(false)}
+        activeRange={activeRange}
+        nfaItems={paperworkNfaItems}
+        trustDocs={paperworkTrustDocs}
+        walletDocs={paperworkWalletDocs}
+        cachedDocIds={paperworkCachedIds}
+        onCacheNow={handleCachePaperworkNow}
+        caching={paperworkCaching}
+      />
     </div>
   )
 }
@@ -9630,7 +9877,7 @@ function LiveRangeCard({ session, onResume }: { session: RangeDaySession; onResu
 }
 
 function StagedHomeCard({ pack, ammoTypes, hasActive, onStart, onReview }: {
-  pack: { id: number; note: string | null }
+  pack: { id: number; rangeId?: number | null; note: string | null }
   ammoTypes: AmmoType[]
   hasActive: boolean
   onStart: (id: number) => void
@@ -9638,11 +9885,31 @@ function StagedHomeCard({ pack, ammoTypes, hasActive, onStart, onReview }: {
 }) {
   const [detail, setDetail] = useState<any>(null)
   const [checklistOpen, setChecklistOpen] = useState(false)
+  const [savedRanges, setSavedRanges] = useState<SavedRange[]>([])
+  const [scanOpen, setScanOpen] = useState(false)
   useEffect(() => {
     let cancelled = false
     apiFetch(`/ammo/range-days/${pack.id}`).then(r => r.ok ? r.json() : null).then(d => { if (!cancelled) setDetail(d) }).catch(() => {})
+    listRanges().then(rngs => { if (!cancelled) setSavedRanges(rngs) }).catch(() => {})
     return () => { cancelled = true }
   }, [pack.id])
+
+  const rangeId = detail?.rangeId ?? pack.rangeId ?? null
+  const matchedRange = useMemo(
+    () => (rangeId != null ? savedRanges.find(r => r.id === rangeId) ?? null : null),
+    [savedRanges, rangeId],
+  )
+  const canScanPass = Boolean(
+    matchedRange?.hasMembership && (effectiveBarcodeValue(matchedRange) || matchedRange.cardPhotoDocumentId),
+  )
+
+  useEffect(() => {
+    if (!matchedRange?.cardPhotoDocumentId) return
+    void fetchAllDocuments().then((docs) => {
+      const cardDoc = docs.find((d) => d.id === matchedRange.cardPhotoDocumentId)
+      if (cardDoc) void precacheRangeDocuments([cardDoc])
+    }).catch(() => {})
+  }, [matchedRange?.cardPhotoDocumentId])
 
   const guns: { id?: number; name: string; caliber?: string }[] = (detail?.weapons ?? []).map((w: any) => ({
     id: w.id,
@@ -9682,9 +9949,47 @@ function StagedHomeCard({ pack, ammoTypes, hasActive, onStart, onReview }: {
             )}
           </div>
 
-          <p className="text-base font-bold tracking-tight text-zinc-50 truncate mt-1 mb-2.5">
-            {pack.note || 'Untitled pack'}
+          <p className="text-base font-bold tracking-tight text-zinc-50 truncate mt-1 mb-2">
+            {pack.note || matchedRange?.name || 'Untitled pack'}
           </p>
+
+          {matchedRange && (matchedRange.ruleTags.length > 0 || matchedRange.bookingUrl || canScanPass) && (
+            <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+              {matchedRange.ruleTags.slice(0, 3).map((tag) => (
+                <span
+                  key={tag}
+                  className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${
+                    rangeRuleTone(tag) === 'warn'
+                      ? 'bg-amber-500/20 text-amber-200 border border-amber-500/30'
+                      : rangeRuleTone(tag) === 'good'
+                        ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/30'
+                        : 'bg-zinc-800 text-zinc-300 border border-zinc-700'
+                  }`}
+                >
+                  {rangeRuleLabel(tag)}
+                </span>
+              ))}
+              {matchedRange.bookingUrl && (
+                <a
+                  href={matchedRange.bookingUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-200 border border-zinc-700 hover:bg-zinc-700 transition"
+                >
+                  Book Lane ↗
+                </a>
+              )}
+              {canScanPass && (
+                <button
+                  type="button"
+                  onClick={() => setScanOpen(true)}
+                  className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-white text-black hover:bg-zinc-200 transition cursor-pointer"
+                >
+                  Scan Pass
+                </button>
+              )}
+            </div>
+          )}
 
           <div className="rounded-xl bg-zinc-800/70 border border-zinc-700/60 px-3 py-2.5 flex items-center justify-between gap-3">
             {detail == null ? (
@@ -9776,6 +10081,10 @@ function StagedHomeCard({ pack, ammoTypes, hasActive, onStart, onReview }: {
           onClose={() => setChecklistOpen(false)}
         />
       )}
+      <RangePassScanSheet
+        range={scanOpen ? matchedRange : null}
+        onClose={() => setScanOpen(false)}
+      />
     </>
   )
 }
@@ -11655,8 +11964,8 @@ function BottomTabBar({ tab, activeSession, stagedCount, cleaningDue, onGo, onSt
   onStart: () => void
   onResume: () => void
 }) {
-  // Backup, Tools, and Vault live under Home — keep Home lit there.
-  const on = (k: TabKey) => tab === k || ((tab === 'backup' || tab === 'tools' || tab === 'vault') && k === 'home')
+  // Backup, Tools, Vault, and Ranges live under Home — keep Home lit there.
+  const on = (k: TabKey) => tab === k || ((tab === 'backup' || tab === 'tools' || tab === 'vault' || tab === 'ranges') && k === 'home')
   const running = !!activeSession?.startedAt
   const staged = !activeSession && stagedCount > 0
   return (
@@ -11689,6 +11998,22 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
   const [inventory, setInventory] = useState<InventoryItem[]>([])
   const [ammoTypes, setAmmoTypes] = useState<AmmoType[]>([])
   const [weapons, setWeapons] = useState<Weapon[]>([])
+  const [savedRanges, setSavedRanges] = useState<SavedRange[]>([])
+  const [rangesLoading, setRangesLoading] = useState(false)
+  const loadSavedRanges = useCallback(async () => {
+    setRangesLoading(true)
+    try {
+      const data = await listRanges()
+      setSavedRanges(data)
+    } catch {
+      // ignore
+    } finally {
+      setRangesLoading(false)
+    }
+  }, [])
+  useEffect(() => {
+    void loadSavedRanges()
+  }, [loadSavedRanges])
   const [inventoryLoading, setInventoryLoading] = useState(true)
   const [activeAction, setActiveAction] = useState<QuickAction>(null)
   const [showPpr, setShowPpr] = useState(false)
@@ -12407,6 +12732,27 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
               onOpenPpr={() => setShowPpr(true)}
               onOpenBackup={() => go({ tab: 'backup', caliber: null, weaponId: null, ammoId: null })}
               onOpenVault={() => go({ tab: 'vault', caliber: null, weaponId: null, ammoId: null })}
+              onOpenRanges={() => go({ tab: 'ranges', caliber: null, weaponId: null, ammoId: null })}
+            />
+          </div>
+        )}
+
+        {tab === 'ranges' && (
+          <div key="ranges" className="anim-push">
+            <RangesHubPage
+              ranges={savedRanges}
+              loading={rangesLoading}
+              onReload={loadSavedRanges}
+              onBack={() => go({ tab: 'tools', caliber: null, weaponId: null, ammoId: null })}
+              onStartRangeDayAt={(r) =>
+                onEditStaged({
+                  rangeId: r.id,
+                  note: r.name,
+                  weaponIds: [],
+                  ammo: [],
+                  rangeGear: null,
+                })
+              }
             />
           </div>
         )}
@@ -12604,7 +12950,7 @@ function AuthView({ onLogin }: { onLogin: (user: User, token: string) => void })
 
 // ── App root ──────────────────────────────────────────────────────────────
 
-const APP_TABS = ['home', 'range', 'ammo', 'guns', 'backup', 'tools', 'vault'] as const
+const APP_TABS = ['home', 'range', 'ammo', 'guns', 'backup', 'tools', 'vault', 'ranges'] as const
 type TabKey = typeof APP_TABS[number]
 
 // Legacy top-tab hashes map onto the 5 bottom tabs (openGym-style:
@@ -12623,6 +12969,7 @@ const LEGACY_TAB_MAP: Record<string, TabKey> = {
   tools: 'tools',
   vault: 'vault',
   documents: 'vault',
+  ranges: 'ranges',
 }
 
 function encodeRoute(r: { tab: string; caliber: string | null; weaponId: number | null; ammoId: number | null }): string {
