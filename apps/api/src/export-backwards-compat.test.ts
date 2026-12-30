@@ -23,6 +23,7 @@ const TABLE_NAMES = [
   'range_day_sessions',
   'range_day_weapons',
   'range_day_strings',
+  'ranges',
 ]
 
 function resetTables() {
@@ -112,6 +113,7 @@ const FIXTURES = {
   maintenance: 'v1-0001-maintenance.json',
   gear: 'v1-0002-weapon-gear.json',
   rangeDayGear: 'v1-0003-range-day-gear.json',
+  savedRanges: 'v1-0007-saved-ranges.json',
 } as const
 
 function loadFixture(file: string): any {
@@ -187,6 +189,7 @@ const CURRENT_EXPORT_KEYS = [
   'rangeDaySessions',
   'rangeDayWeapons',
   'rangeDayStrings',
+  'ranges',
 ]
 
 describe('Backup backwards compatibility: era fixtures', () => {
@@ -217,8 +220,9 @@ describe('Backup backwards compatibility: era fixtures', () => {
         file: FIXTURES.maintenance,
         missing: ['weaponMagazines', 'weaponAccessories'],
       },
-      { file: FIXTURES.gear, missing: [] },
-      { file: FIXTURES.rangeDayGear, missing: [] },
+      { file: FIXTURES.gear, missing: ['ranges'] },
+      { file: FIXTURES.rangeDayGear, missing: ['ranges'] },
+      { file: FIXTURES.savedRanges, missing: [] },
     ]
 
     for (const era of eras) {

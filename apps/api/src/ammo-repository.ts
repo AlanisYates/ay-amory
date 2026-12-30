@@ -418,6 +418,7 @@ export const ammoRepository = {
 
   async createRangeDaySession(data: {
     userId: number
+    rangeId?: number | null
     note?: string | null
     staged?: boolean
     stagedBag?: { ammoTypeId: number; quantity: number }[]
@@ -427,6 +428,7 @@ export const ammoRepository = {
       .insert(rangeDaySessions)
       .values({
         userId: data.userId,
+        rangeId: data.rangeId ?? null,
         note: data.note ?? null,
         status: data.staged ? 'staged' : 'active',
         startedAt: data.staged ? null : new Date(),
@@ -552,6 +554,7 @@ export const ammoRepository = {
   async updateStagedSession(
     id: number,
     data: {
+      rangeId?: number | null
       note?: string | null
       weapons?: number[]
       ammo?: { ammoTypeId: number; quantity: number }[]
@@ -563,6 +566,7 @@ export const ammoRepository = {
       await this.createRangeDayWeapons(id, data.weapons)
     }
     const setPatch: Partial<typeof rangeDaySessions.$inferInsert> = {
+      ...(data.rangeId !== undefined ? { rangeId: data.rangeId } : {}),
       ...(data.note !== undefined ? { note: data.note } : {}),
       ...(data.ammo !== undefined ? { stagedBag: data.ammo } : {}),
       ...(data.rangeGear !== undefined ? { rangeGear: data.rangeGear } : {}),

@@ -1,0 +1,87 @@
+{
+  "version": "1",
+  "exportedAt": "2026-12-30T12:00:00.000Z",
+  "weapons": [
+    {
+      "id": 1,
+      "userId": 1,
+      "name": "Staccato P",
+      "caliber": "9mm",
+      "type": "handgun",
+      "serialNumber": "STAC123",
+      "notes": null,
+      "cleaningIntervalRounds": 500,
+      "cleaningIntervalDays": null,
+      "initialRounds": 0,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "weaponCleanings": [],
+  "weaponMaintenanceSchedules": [],
+  "weaponMaintenanceLogs": [],
+  "weaponMagazines": [],
+  "weaponAccessories": [],
+  "ammoTypes": [
+    {
+      "id": 7,
+      "userId": 1,
+      "name": "Blazer Brass 124gr",
+      "caliber": "9mm",
+      "grain": 124,
+      "brand": "CCI",
+      "description": "Range practice",
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "ammoTransactions": [],
+  "ammoLedgerEntries": [],
+  "ranges": [
+    {
+      "id": 50,
+      "userId": 1,
+      "name": "Athena Gun Club",
+      "address": "10814 Katy Fwy, Houston, TX",
+      "phone": "(713) 461-5900",
+      "environment": "indoor",
+      "isHome": true,
+      "ruleTags": ["no_steel_case", "no_green_tip", "nfa_allowed"],
+      "caliberLimits": "Up to .308 Win",
+      "bookingUrl": "https://athenagunclub.com/book",
+      "hours": "Mon-Sun 10am-8pm",
+      "notes": "Favorite lane 12",
+      "hasMembership": true,
+      "membershipTier": "Executive",
+      "memberId": "EX10226",
+      "barcodeValue": "EX10226",
+      "barcodeFormat": "code39",
+      "billingCycle": "annual",
+      "membershipCostCents": 49900,
+      "autoRenew": true,
+      "renewalDate": "2027-01-15T00:00:00.000Z",
+      "waiverExpiresAt": "2027-02-01T00:00:00.000Z",
+      "perks": "2 guest passes/mo",
+      "cardPhotoDocumentId": null,
+      "createdAt": "2026-01-01T00:00:00.000Z",
+      "updatedAt": "2026-01-01T00:00:00.000Z"
+    }
+  ],
+  "rangeDaySessions": [
+    {
+      "id": 300,
+      "userId": 1,
+      "rangeId": 50,
+      "note": "Athena Friday session",
+      "status": "staged",
+      "startedAt": null,
+      "endedAt": null,
+      "stagedBag": [{ "ammoTypeId": 7, "quantity": 100 }],
+      "rangeGear": null
+    }
+  ],
+  "rangeDayWeapons": [
+    { "id": 400, "sessionId": 300, "weaponId": 1 }
+  ],
+  "rangeDayStrings": []
+}

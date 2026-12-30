@@ -2,9 +2,10 @@ interface ToolsHubProps {
   onOpenPpr: () => void
   onOpenBackup: () => void
   onOpenVault: () => void
+  onOpenRanges: () => void
 }
 
-export function ToolsHub({ onOpenPpr, onOpenBackup, onOpenVault }: ToolsHubProps) {
+export function ToolsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: ToolsHubProps) {
   return (
     <div className="space-y-6">
       <div>
@@ -137,6 +138,51 @@ export function ToolsHub({ onOpenPpr, onOpenBackup, onOpenVault }: ToolsHubProps
           </div>
           <div className="text-xs font-semibold text-neutral-700 dark:text-neutral-300 flex items-center gap-1">
             Open Calculator <span className="transition-transform group-hover:translate-x-0.5">→</span>
+          </div>
+        </button>
+
+        {/* Saved Ranges & Passes */}
+        <button
+          type="button"
+          onClick={onOpenRanges}
+          className="group text-left rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 p-5 shadow-sm hover:border-amber-500/70 dark:hover:border-amber-500/60 transition flex flex-col justify-between gap-4 cursor-pointer"
+        >
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <span className="inline-flex h-10 w-10 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                <svg
+                  className="w-5 h-5"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="2.2"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                >
+                  <rect x="2" y="5" width="20" height="14" rx="2" />
+                  <path d="M6 9v6" />
+                  <path d="M9 9v6" />
+                  <path d="M13 9v6" />
+                  <path d="M16 9v6" />
+                  <path d="M18 9v6" />
+                </svg>
+              </span>
+              <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                New
+              </span>
+            </div>
+            <div>
+              <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100 group-hover:text-amber-600 dark:group-hover:text-amber-400 transition-colors">
+                Saved Ranges &amp; Passes
+              </h3>
+              <p className="mt-1 text-xs text-neutral-500 dark:text-neutral-400 leading-relaxed">
+                Digital membership barcodes with Scan Boost, range ammo rules, lane booking links,
+                and renewal/waiver alerts.
+              </p>
+            </div>
+          </div>
+          <div className="text-xs font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1">
+            Open Ranges Hub <span className="transition-transform group-hover:translate-x-0.5">→</span>
           </div>
         </button>
 

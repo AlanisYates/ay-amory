@@ -22,6 +22,9 @@
 	handle /documents* {
 		reverse_proxy api:3000
 	}
+	handle /ranges* {
+		reverse_proxy api:3000
+	}
 	handle /export* {
 		reverse_proxy api:3000
 	}

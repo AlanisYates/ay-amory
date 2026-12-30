@@ -50,6 +50,7 @@ export type RangeDayGearPlan = {
 export const rangeDaySessions = pgTable('range_day_sessions', {
   id: serial('id').primaryKey(),
   userId: integer('user_id').notNull().references(() => users.id),
+  rangeId: integer('range_id').references(() => ranges.id, { onDelete: 'set null' }),
   note: text('note'),
   // 'staged' = packed at home, clock not running; 'active' = live; 'ended' = done.
   status: text('status').default('staged').notNull(),
@@ -102,7 +103,7 @@ export const rangeDayStrings = pgTable('range_day_strings', {
   note: text('note'),
 })
 
-export type DocumentEntityType = 'weapon' | 'accessory' | 'user'
+export type DocumentEntityType = 'weapon' | 'accessory' | 'user' | 'range'
 export type DocumentCategory =
   | 'tax_stamp'
   | 'receipt'
@@ -112,6 +113,7 @@ export type DocumentCategory =
   | 'permit'
   | 'eft_fingerprints'
   | 'passport_photo'
+  | 'membership_card'
   | 'warranty'
   | 'manual'
   | 'other'
@@ -261,6 +263,42 @@ export const weaponAccessories = pgTable('weapon_accessories', {
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
 })
+
+export type RangeEnvironment = 'indoor' | 'outdoor' | 'both'
+export type RangeBarcodeFormat = 'code39' | 'code128' | 'qr'
+export type RangeBillingCycle = 'monthly' | '6_month' | 'annual' | 'lifetime'
+
+export const ranges = pgTable('ranges', {
+  id: serial('id').primaryKey(),
+  userId: integer('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  address: text('address'),
+  phone: text('phone'),
+  environment: text('environment').default('indoor').notNull(), // 'indoor' | 'outdoor' | 'both'
+  isHome: boolean('is_home').default(false).notNull(),
+  ruleTags: json('rule_tags').$type<string[]>().default([]).notNull(),
+  caliberLimits: text('caliber_limits'),
+  bookingUrl: text('booking_url'),
+  hours: text('hours'),
+  notes: text('notes'),
+  // Membership & digital pass
+  hasMembership: boolean('has_membership').default(false).notNull(),
+  membershipTier: text('membership_tier'),
+  memberId: text('member_id'),
+  barcodeValue: text('barcode_value'),
+  barcodeFormat: text('barcode_format').default('code39').notNull(), // 'code39' | 'code128' | 'qr'
+  billingCycle: text('billing_cycle'), // 'monthly' | '6_month' | 'annual' | 'lifetime'
+  membershipCostCents: integer('membership_cost_cents'),
+  autoRenew: boolean('auto_renew').default(false).notNull(),
+  renewalDate: timestamp('renewal_date'),
+  waiverExpiresAt: timestamp('waiver_expires_at'),
+  perks: text('perks'),
+  cardPhotoDocumentId: integer('card_photo_document_id').references(() => documents.id, { onDelete: 'set null' }),
+  createdAt: timestamp('created_at').defaultNow().notNull(),
+  updatedAt: timestamp('updated_at').defaultNow().notNull(),
+}, (table) => [
+  index('ranges_user_idx').on(table.userId),
+])
 
 export type PhotoEntityType = 'weapon' | 'accessory' | 'range_day'
 

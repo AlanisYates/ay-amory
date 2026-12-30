@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import { jwt } from 'hono/jwt'
 import { HTTPException } from 'hono/http-exception'
 import { ammoRepository, type RangeDayGearPlan } from './ammo-repository'
+import { rangesRepository } from './ranges-repository'
 
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret'
 
@@ -270,6 +271,23 @@ ammo.post('/range-days', async (c) => {
     return c.json({ error: 'ammo is required and must be a non-empty array' }, 400)
   }
 
+  let rangeId: number | null | undefined
+  if (body.rangeId !== undefined) {
+    if (body.rangeId === null || body.rangeId === '') {
+      rangeId = null
+    } else {
+      const parsedId = Number(body.rangeId)
+      if (!Number.isInteger(parsedId) || parsedId <= 0) {
+        return c.json({ error: 'rangeId must be a positive integer or null' }, 400)
+      }
+      const ownedRange = await rangesRepository.getRange(parsedId, userId)
+      if (!ownedRange) {
+        return c.json({ error: 'rangeId does not refer to a range you own' }, 400)
+      }
+      rangeId = parsedId
+    }
+  }
+
   let rangeGear: RangeDayGearPlan | null | undefined
   if (body.rangeGear !== undefined) {
     const parsed = parseRangeGear(body.rangeGear)
@@ -309,14 +327,14 @@ ammo.post('/range-days', async (c) => {
       return c.json({ error: 'You already have a staged pack — start or delete it first' }, 409)
     }
     const pack = [...totalsByType.entries()].map(([ammoTypeId, quantity]) => ({ ammoTypeId, quantity }))
-    const session = await ammoRepository.createRangeDaySession({ userId, note, staged: true, stagedBag: pack, rangeGear })
+    const session = await ammoRepository.createRangeDaySession({ userId, rangeId, note, staged: true, stagedBag: pack, rangeGear })
     await ammoRepository.createRangeDayWeapons(session.id, weapons)
     const broughtWeapons = await ammoRepository.listRangeDayWeapons(session.id)
     return c.json({ ...session, bag: [], weapons: broughtWeapons, transactions: [] }, 201)
   }
 
   // Create the session first
-  const session = await ammoRepository.createRangeDaySession({ userId, note, rangeGear })
+  const session = await ammoRepository.createRangeDaySession({ userId, rangeId, note, rangeGear })
 
   // Record the guns brought to this session (optional)
   await ammoRepository.createRangeDayWeapons(session.id, weapons)
@@ -408,11 +426,27 @@ ammo.patch('/range-days/:id', async (c) => {
   if (session.startedAt != null) return c.json({ error: 'Only staged packs can be edited' }, 409)
   const body = await c.req.json()
   const patch: {
+    rangeId?: number | null
     note?: string | null
     weapons?: number[]
     ammo?: { ammoTypeId: number; quantity: number }[]
     rangeGear?: RangeDayGearPlan | null
   } = {}
+  if (body.rangeId !== undefined) {
+    if (body.rangeId === null || body.rangeId === '') {
+      patch.rangeId = null
+    } else {
+      const parsedId = Number(body.rangeId)
+      if (!Number.isInteger(parsedId) || parsedId <= 0) {
+        return c.json({ error: 'rangeId must be a positive integer or null' }, 400)
+      }
+      const ownedRange = await rangesRepository.getRange(parsedId, userId)
+      if (!ownedRange) {
+        return c.json({ error: 'rangeId does not refer to a range you own' }, 400)
+      }
+      patch.rangeId = parsedId
+    }
+  }
   if (body.note !== undefined) patch.note = body.note ?? null
   if (body.weapons !== undefined) {
     if (!Array.isArray(body.weapons)) return c.json({ error: 'weapons must be an array' }, 400)
