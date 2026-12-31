@@ -147,7 +147,7 @@ export function RangeDayPaperworkSheet({
 
   return (
     <div className="fixed inset-0 z-[70] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 shadow-2xl w-full sm:max-w-3xl max-h-[92vh] overflow-hidden flex flex-col anim-sheet" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 shadow-2xl w-full sm:max-w-3xl max-h-[88dvh] overflow-hidden flex flex-col anim-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="px-5 py-4 border-b border-neutral-200 dark:border-neutral-800 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">

@@ -592,6 +592,15 @@ export const ammoRepository = {
     return session
   },
 
+  async updateRangeDayRange(id: number, rangeId: number | null): Promise<RangeDaySession> {
+    const [session] = await db
+      .update(rangeDaySessions)
+      .set({ rangeId })
+      .where(eq(rangeDaySessions.id, id))
+      .returning()
+    return session
+  },
+
   async deleteStagedSession(id: number, userId?: number): Promise<void> {
     if (userId != null) {
       await photosRepository.deletePhotosForEntity(userId, 'range_day', id)

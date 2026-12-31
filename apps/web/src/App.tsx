@@ -139,6 +139,37 @@ function recordBackup(kind: 'export' | 'import', summary: string) {
   window.dispatchEvent(new Event(BACKUP_EVENT))
 }
 
+// ── Live Range Day preferences ──────────────────────────────────────────
+const SHOT_COOLDOWN_KEY = 'ay-armory-shot-cooldown-ms'
+const DEFAULT_SHOT_COOLDOWN_MS = 2000
+const SHOT_COOLDOWN_OPTIONS = [
+  { ms: 0, label: 'Instant' },
+  { ms: 1000, label: '1s' },
+  { ms: 1500, label: '1.5s' },
+  { ms: 2000, label: '2s' },
+  { ms: 3000, label: '3s' },
+  { ms: 4000, label: '4s' },
+] as const
+
+function getShotCooldownMs(): number {
+  try {
+    const raw = localStorage.getItem(SHOT_COOLDOWN_KEY)
+    if (raw == null) return DEFAULT_SHOT_COOLDOWN_MS
+    const n = Number(raw)
+    if (!Number.isFinite(n) || n < 0 || n > 10000) return DEFAULT_SHOT_COOLDOWN_MS
+    return Math.round(n)
+  } catch {
+    return DEFAULT_SHOT_COOLDOWN_MS
+  }
+}
+
+function saveShotCooldownMs(ms: number) {
+  const clamped = Math.max(0, Math.min(10000, Math.round(ms)))
+  try {
+    localStorage.setItem(SHOT_COOLDOWN_KEY, String(clamped))
+  } catch { /* private mode */ }
+}
+
 // ── Types ─────────────────────────────────────────────────────────────────
 
 type User = { id: number; email: string; firstName?: string | null }
@@ -1363,8 +1394,8 @@ function RecapSheet({ title, dateLine, guns, ammoLines, total, busy, error, disa
   onEdit: () => void
 }) {
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop" onClick={onCancel}>
-      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-2xl border-t sm:border border-neutral-200 dark:border-neutral-700 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 max-w-sm w-full anim-sheet" onClick={e => e.stopPropagation()}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 pt-[max(0.75rem,env(safe-area-inset-top))] px-0 pb-0 sm:p-4 anim-backdrop" onClick={onCancel}>
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-2xl border-t sm:border border-neutral-200 dark:border-neutral-700 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 max-w-sm w-full max-h-[85dvh] overflow-y-auto anim-sheet" onClick={e => e.stopPropagation()}>
         <div className="flex items-center justify-between mb-1">
           <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Ready to shoot?</h3>
           <button onClick={onCancel} className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 text-xl leading-none cursor-pointer" aria-label="Cancel">×</button>
@@ -1848,16 +1879,16 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
   }
 
   return (
-    <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950">
-      <header className="border-b border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 sticky top-0 z-10">
-        <div className="mx-auto max-w-3xl flex items-center justify-between px-6 h-16">
+    <div className="min-h-[100dvh] bg-neutral-50 dark:bg-neutral-950">
+      <header className="border-b border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 sticky top-0 z-10 pt-[env(safe-area-inset-top)]">
+        <div className="mx-auto max-w-3xl flex items-center justify-between px-4 sm:px-6 h-14 sm:h-16">
           <button onClick={onCancel} className="text-neutral-400 dark:text-neutral-500 hover:text-neutral-700 dark:hover:text-neutral-300 cursor-pointer">← Cancel</button>
-          <h1 className="text-lg font-bold tracking-tight">{initial?.id != null ? 'Edit pack list' : staged ? 'Pack for later' : 'Start Range Day'}</h1>
+          <h1 className="text-base sm:text-lg font-bold tracking-tight truncate">{initial?.id != null ? 'Edit pack list' : staged ? 'Pack for later' : 'Start Range Day'}</h1>
           <div className="w-16" />
         </div>
       </header>
 
-      <main className="mx-auto max-w-3xl px-6 py-8">
+      <main className="mx-auto max-w-3xl px-4 sm:px-6 py-5 sm:py-8">
         {/* Step heading */}
         <h2 className="text-xl font-semibold text-center text-neutral-900 dark:text-neutral-100 mb-6">
           {step === 1 ? 'Pack your bag' : 'Review your pack'}
@@ -2802,7 +2833,7 @@ function DayCompleteSheet({ note, startedAt, endedAt, strings, weapons, ammoType
   const when = new Date(endedAt).toLocaleDateString(undefined, { month: 'long', day: 'numeric' })
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop">
-      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-2xl border-t sm:border border-neutral-200 dark:border-neutral-700 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 max-w-sm w-full max-h-[90vh] overflow-y-auto anim-sheet">
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-2xl border-t sm:border border-neutral-200 dark:border-neutral-700 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 max-w-sm w-full max-h-[85dvh] overflow-y-auto anim-sheet">
         <div className="text-center">
           <div className="flex justify-center text-green-700 dark:text-green-400"><TabIcon name="range" size={44} /></div>
           <h3 className="text-lg font-semibold mt-2">Range day complete!</h3>
@@ -2975,7 +3006,7 @@ function ConfirmEndModal({ bag, strings, weapons, ammoTypes, rangeGear, onConfir
 
   return (
     <div className="fixed inset-0 bg-black/40 flex items-end sm:items-center justify-center z-50 p-0 sm:p-4 anim-backdrop">
-      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl shadow-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 anim-sheet">
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl shadow-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[85dvh] overflow-y-auto p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 anim-sheet">
         <h3 className="text-lg font-semibold mb-1">End Range Day</h3>
         <p className="text-sm text-neutral-600 dark:text-neutral-400 mb-3">
           Any ammo left in the bag (<span className="font-semibold">{leftover}</span> rounds) will be returned to storage.
@@ -3099,7 +3130,7 @@ type RecentShotConfirm = {
   undone?: boolean
 }
 
-function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction, typeForId, lastLoad, onSetLastLoad, accentColor, deckPosition, recentShot, onUndoShot, onDismissShot, primaryPhotoId, onSnapTarget, snappingTarget, activeTarget = 1, lastShotPhotoTarget = null, onOpenPaperwork, nfaDocCount = 0, hasMountedNfa = false }: {
+function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction, typeForId, lastLoad, onSetLastLoad, accentColor, deckPosition, recentShot, onUndoShot, onDismissShot, shotCooldownMs = DEFAULT_SHOT_COOLDOWN_MS, primaryPhotoId, onSnapTarget, snappingTarget, activeTarget = 1, lastShotPhotoTarget = null, onOpenPaperwork, nfaDocCount = 0, hasMountedNfa = false }: {
   weapon: Weapon
   bag: BagItem[]
   ammoTypes: AmmoType[]
@@ -3114,6 +3145,7 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
   recentShot?: RecentShotConfirm | null
   onUndoShot?: (stringId: number) => Promise<void>
   onDismissShot?: () => void
+  shotCooldownMs?: number
   primaryPhotoId?: number | null
   onSnapTarget?: (caption: string, stringId?: number) => void
   snappingTarget?: boolean
@@ -3182,16 +3214,17 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
   }, [bag, gunLoaded, ammoTypeId, stage])
 
   const loaded = gunLoaded.filter(g => g.weaponId === weapon.id)
+  const hasLoadedRounds = loaded.some(g => g.rounds > 0)
   useEffect(() => {
-    if (stage === 'shoot' && loaded.length === 0) {
+    if (stage === 'shoot' && !hasLoadedRounds && !holdingShotConfirm) {
       setStage('load')
     }
-  }, [loaded, stage])
+  }, [hasLoadedRounds, stage, holdingShotConfirm])
   useEffect(() => {
-    if (stage === 'load' && loaded.length > 0 && recentShot?.undone) {
+    if (stage === 'load' && hasLoadedRounds && recentShot?.undone) {
       setStage('shoot')
     }
-  }, [loaded, stage, recentShot?.undone])
+  }, [hasLoadedRounds, stage, recentShot?.undone])
   const availableMatch = bag.filter(b => {
     const t = typeForId(b.ammoTypeId)
     return !!t && t.caliber === weapon.caliber && b.inBag > 0
@@ -3344,94 +3377,153 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
   // Missing load timestamp (legacy loads) never counts as fresh.
   const loadIsFresh = remainingTotal > 0 && lastLoadTime != null && (lastShotTime == null || lastLoadTime >= lastShotTime)
   const loadIsPending = remainingTotal > 0 && (loadIsFresh || lastLoadTime == null)
-  const lastShotAmmo = lastShot ? typeForId(lastShot.ammoTypeId) : null
+
+  const snapCountdownIcon = (
+    <svg width="18" height="18" viewBox="0 0 18 18" className="-rotate-90 shrink-0" aria-hidden="true">
+      <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.2" />
+      <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeDasharray="44" className="snap-ring-run" />
+    </svg>
+  )
+
+  const snapActionButton = onSnapTarget && lastShot ? (
+    <button
+      type="button"
+      onClick={() => onSnapTarget(formatTargetStringCaption(activeTarget, weapon.name, lastShot.rounds), lastShot.id)}
+      disabled={isBusy || snappingTarget}
+      aria-busy={snappingTarget}
+      aria-label={
+        snappingTarget
+          ? `Saving photo for Target ${activeTarget}`
+          : lastShotPhotoTarget != null
+            ? `Photo saved for Target ${lastShotPhotoTarget} — tap to snap another`
+            : `Snap photo for Target ${activeTarget}`
+      }
+      title={
+        snappingTarget
+          ? `Saving photo for Target ${activeTarget}…`
+          : lastShotPhotoTarget != null
+            ? `Photo saved (T${lastShotPhotoTarget}) — tap to snap another`
+            : `Snap photo for Target ${activeTarget}`
+      }
+      className={`min-h-[52px] px-3.5 rounded-xl text-xs font-bold active:scale-[0.99] transition-[background-color,border-color,color,transform] duration-150 cursor-pointer disabled:opacity-75 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shrink-0 ${
+        snappingTarget
+          ? 'bg-amber-500/15 border border-amber-500/50 text-amber-800 dark:text-amber-200'
+          : lastShotPhotoTarget != null
+            ? 'bg-emerald-600 hover:bg-emerald-700 text-white border border-emerald-600 dark:bg-emerald-600 dark:hover:bg-emerald-500 anim-pop'
+            : 'bg-neutral-900 hover:bg-neutral-800 dark:bg-white dark:hover:bg-neutral-200 text-white dark:text-neutral-900'
+      }`}
+    >
+      {snappingTarget ? (
+        <>
+          {snapCountdownIcon}
+          <span>T{activeTarget}…</span>
+        </>
+      ) : lastShotPhotoTarget != null ? (
+        <>
+          <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+            <path d="m9 13 2 2 4-4" />
+          </svg>
+          <span>✓ T{lastShotPhotoTarget}</span>
+        </>
+      ) : (
+        <>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+            <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+            <circle cx="12" cy="13" r="3" />
+          </svg>
+          <span>T{activeTarget}</span>
+        </>
+      )}
+    </button>
+  ) : null
 
   return (
     <>
-    <div className="relative overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 flex flex-col">
+    <div className="relative overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-3.5 sm:p-4 flex flex-col">
       {accentColor && (
         <div className="absolute top-0 left-0 right-0 h-1" style={{ backgroundColor: accentColor }} aria-hidden="true" />
       )}
-      {/* Weapon hero top, Loaded/Fired underneath like before */}
-      <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-6 py-5 text-center">
+      {/* Compact horizontal weapon header */}
+      <div className="flex items-center gap-3">
         {primaryPhotoId != null && (
-          <div className="mx-auto w-full max-w-[220px] h-28 rounded-xl overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800">
-            <AuthImage photoId={primaryPhotoId} variant="full" alt={weapon.name} className="w-full h-full object-cover" />
+          <div className="w-12 h-12 sm:w-14 sm:h-14 rounded-lg overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 shrink-0">
+            <AuthImage photoId={primaryPhotoId} variant="thumb" alt={weapon.name} className="w-full h-full object-cover" />
           </div>
         )}
-        <p className={`text-lg font-bold text-neutral-900 dark:text-neutral-100 ${primaryPhotoId != null ? 'mt-3' : ''}`}>{weapon.name}</p>
-        <div className="flex items-center justify-center gap-2 mt-2">
-          <span
-            className="text-xs font-semibold px-2.5 py-1 rounded-full tabular-nums"
-            style={accentColor ? {
-              backgroundColor: `${accentColor}1a`,
-              color: accentColor,
-              border: `1px solid ${accentColor}4d`,
-            } : undefined}
-          >
-            {weapon.caliber}{deckPosition && deckPosition.total > 1 ? ` · ${deckPosition.index + 1}/${deckPosition.total}` : ''}
-          </span>
-          <span className="text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 px-2.5 py-1 rounded-full capitalize">{weapon.type}</span>
+        <div className="min-w-0 flex-1">
+          <div className="flex items-center justify-between gap-2">
+            <p className="text-base sm:text-lg font-bold text-neutral-900 dark:text-neutral-100 truncate">{weapon.name}</p>
+            {(weapon.isNfa || hasMountedNfa) && onOpenPaperwork && (
+              <button
+                type="button"
+                onClick={onOpenPaperwork}
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/20 text-[11px] font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/40 cursor-pointer shrink-0"
+                title="Open NFA paperwork"
+              >
+                <span>Stamp</span>
+                {nfaDocCount > 0 && <span className="tabular-nums opacity-80">{nfaDocCount}</span>}
+              </button>
+            )}
+          </div>
+          <div className="flex items-center flex-wrap gap-1.5 mt-1">
+            <span
+              className="text-[11px] font-semibold px-2 py-0.5 rounded-full tabular-nums"
+              style={accentColor ? {
+                backgroundColor: `${accentColor}1a`,
+                color: accentColor,
+                border: `1px solid ${accentColor}4d`,
+              } : undefined}
+            >
+              {weapon.caliber}{deckPosition && deckPosition.total > 1 ? ` · ${deckPosition.index + 1}/${deckPosition.total}` : ''}
+            </span>
+            <span className="text-[11px] bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-400 px-2 py-0.5 rounded-full capitalize">{weapon.type}</span>
+            {firedTotal > 0 && (
+              <button
+                type="button"
+                onClick={() => setShowBreakdown(v => !v)}
+                className="text-[11px] font-semibold text-red-600 dark:text-red-400 hover:underline cursor-pointer ml-auto tabular-nums"
+              >
+                {firedTotal.toLocaleString()} fired {showBreakdown ? '▴' : '▾'}
+              </button>
+            )}
+          </div>
         </div>
-        {firedTotal > 0 && (
-          <p className="text-xs font-semibold text-red-600 mt-2">{firedTotal.toLocaleString()} RDS total this session</p>
-        )}
-        {lastShot && (
-          <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">
-            Last: {lastShot.rounds} RDS{lastShotAmmo ? ` · ${lastShotAmmo.name}` : ''} · {relativeTime(lastShot.occurredAt)}
-          </p>
-        )}
-        {(weapon.isNfa || hasMountedNfa) && onOpenPaperwork && (
-          <button
-            type="button"
-            onClick={onOpenPaperwork}
-            className="mt-2 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border border-amber-200 dark:border-amber-800/60 bg-amber-50 dark:bg-amber-950/20 text-[11px] font-medium text-amber-800 dark:text-amber-300 hover:bg-amber-100 dark:hover:bg-amber-950/40 cursor-pointer"
-            title="Open NFA paperwork"
-          >
-            <span>Stamp</span>
-            {nfaDocCount > 0 && <span className="tabular-nums opacity-80">{nfaDocCount}</span>}
-          </button>
-        )}
-        {firedTotal > 0 && (
-          <button type="button" onClick={() => setShowBreakdown(v => !v)} className="mt-1 text-xs text-neutral-500 dark:text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300 underline cursor-pointer">
-            {showBreakdown ? 'Hide breakdown' : 'Show breakdown'}
-          </button>
-        )}
-        {showBreakdown && firedTotal > 0 && (
-          <div className="mt-2 flex flex-wrap justify-center gap-1.5">
-            {(() => {
-              const byAmmo = new Map<number, number>()
-              for (const s of strings) if (s.weaponId === weapon.id) byAmmo.set(s.ammoTypeId, (byAmmo.get(s.ammoTypeId) ?? 0) + s.rounds)
-              return [...byAmmo.entries()].map(([aid, rounds]) => {
-                const t = typeForId(aid)
-                return <span key={aid} className="text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 px-2.5 py-1 rounded-full border border-neutral-200 dark:border-neutral-700">{t?.name ?? `Type #${aid}`} · {rounds} RDS</span>
-              })
-            })()}
-          </div>
-        )}
       </div>
-      {/* Persistent round status: amber when loaded, 4s green Undo toast right after Shoot All, calm Last String receipt with photo status afterward */}
+      {showBreakdown && firedTotal > 0 && (
+        <div className="mt-2 pt-2 border-t border-neutral-100 dark:border-neutral-800 flex flex-wrap gap-1.5">
+          {(() => {
+            const byAmmo = new Map<number, number>()
+            for (const s of strings) if (s.weaponId === weapon.id) byAmmo.set(s.ammoTypeId, (byAmmo.get(s.ammoTypeId) ?? 0) + s.rounds)
+            return [...byAmmo.entries()].map(([aid, rounds]) => {
+              const t = typeForId(aid)
+              return <span key={aid} className="text-[11px] bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 px-2 py-0.5 rounded-full border border-neutral-200 dark:border-neutral-700">{t?.name ?? `Type #${aid}`} · {rounds} RDS</span>
+            })
+          })()}
+        </div>
+      )}
+      {/* Compact round-flow status: amber when loaded, 4s green Undo toast right after Shoot All, calm Last String receipt with photo status afterward */}
       {loadIsPending ? (
-        <div role="status" className="mt-3 flex items-center justify-between gap-2 flex-wrap rounded-lg bg-amber-50 border border-amber-300 px-3 py-2.5 text-sm font-semibold text-amber-800 dark:bg-amber-950 dark:border-amber-700 dark:text-amber-200">
-          <span className="inline-flex items-center gap-2">
-            <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
-            <span>Round in progress — {remainingTotal} loaded{lastLoadAt ? ` · ${relativeTime(lastLoadAt)}` : ''}{!lastShot ? ' · nothing shot yet' : ` · last shot ${relativeTime(lastShot.occurredAt)}`}</span>
+        <div role="status" className="mt-2.5 flex items-center justify-between gap-2 rounded-lg bg-amber-50 border border-amber-300 px-3 py-1.5 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:border-amber-700 dark:text-amber-200">
+          <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+            <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse shrink-0" aria-hidden="true" />
+            <span className="truncate">Loaded {remainingTotal} RDS{lastLoadAt ? ` · ${relativeTime(lastLoadAt)}` : ''}</span>
           </span>
-          <span className="text-[11px] font-semibold opacity-75">Target {activeTarget}</span>
+          <span className="text-[11px] font-semibold opacity-75 shrink-0">Target {activeTarget}</span>
         </div>
       ) : remainingTotal > 0 && lastShot ? (
-        <div role="status" className="mt-3 flex items-center justify-between gap-2 flex-wrap rounded-lg bg-amber-50/70 border border-amber-200 px-3 py-2 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:border-amber-800 dark:text-amber-200">
-          <span className="inline-flex items-center gap-2">
-            <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" className="shrink-0"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3 3" /></svg>
-            <span>{remainingTotal} RDS still loaded · last shot {relativeTime(lastShot.occurredAt)}</span>
+        <div role="status" className="mt-2.5 flex items-center justify-between gap-2 rounded-lg bg-amber-50/70 border border-amber-200 px-3 py-1.5 text-xs font-medium text-amber-800 dark:bg-amber-950/60 dark:border-amber-800 dark:text-amber-200">
+          <span className="inline-flex items-center gap-1.5 min-w-0 truncate">
+            <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" aria-hidden="true" />
+            <span className="truncate">{remainingTotal} RDS left · last shot {relativeTime(lastShot.occurredAt)}</span>
           </span>
-          <span className="text-[11px] font-semibold opacity-75">Target {activeTarget}</span>
+          <span className="text-[11px] font-semibold opacity-75 shrink-0">Target {activeTarget}</span>
         </div>
       ) : holdingShotConfirm && recentShot ? (
         <div
           role="status"
           aria-live="polite"
-          className="relative overflow-hidden mt-3 flex items-center justify-between gap-2 rounded-lg bg-green-600 text-white px-3 py-2.5 pb-3 text-sm font-bold"
+          className="relative overflow-hidden mt-2.5 flex items-center justify-between gap-2 rounded-lg bg-green-600 text-white px-3 py-2 pb-2.5 text-sm font-bold"
         >
           <button
             type="button"
@@ -3439,101 +3531,112 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
             className="inline-flex items-center gap-2 cursor-pointer focus:outline-none text-left"
             title="Dismiss confirmation"
           >
+            <svg key={recentShot.nonce} width="16" height="16" viewBox="0 0 18 18" className="-rotate-90 shrink-0" aria-hidden="true">
+              <circle cx="9" cy="9" r="7" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="2.2" />
+              <circle cx="9" cy="9" r="7" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeDasharray="44" className="range-ring-run" style={{ animationDuration: `${shotCooldownMs}ms` }} />
+            </svg>
             <span>✓ Shot {recentShot.rounds.toLocaleString()} RDS</span>
-            <span className="text-xs font-medium opacity-85">· just now</span>
           </button>
           {recentShot.stringId != null && onUndoShot && (
             <button
               type="button"
               onClick={handleUndo}
               disabled={undoing}
-              className="px-2.5 py-1 rounded-md border border-white/40 bg-black/20 hover:bg-black/35 text-xs font-bold text-white cursor-pointer disabled:opacity-50 transition-colors shrink-0"
+              className="px-2.5 py-0.5 rounded-md border border-white/40 bg-black/20 hover:bg-black/35 text-xs font-bold text-white cursor-pointer disabled:opacity-50 transition-colors shrink-0"
             >
               {undoing ? 'Undoing…' : 'Undo'}
             </button>
           )}
-          <div key={recentShot.nonce} className="absolute inset-x-0 bottom-0 h-[3px] bg-white/80 range-undo-bar" />
+          <div key={recentShot.nonce} className="absolute inset-x-0 bottom-0 h-[3px] bg-white/80 range-undo-bar" style={{ animationDuration: `${shotCooldownMs}ms` }} />
         </div>
       ) : lastShot ? (
         <div
           role="status"
-          className="mt-3 flex items-center justify-between gap-2 flex-wrap rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/80 px-3 py-2 text-xs text-neutral-700 dark:text-neutral-200"
+          className="mt-2.5 flex items-center justify-between gap-2 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/80 px-3 py-1.5 text-xs text-neutral-700 dark:text-neutral-200"
         >
-          <span className="inline-flex items-center gap-2 min-w-0">
+          <span className="inline-flex items-center gap-1.5 min-w-0">
             <span className="w-2 h-2 rounded-full bg-green-500 shrink-0" aria-hidden="true" />
             <span className="truncate">
-              Last string logged: <strong className="font-semibold text-neutral-900 dark:text-neutral-100">{lastShot.rounds} RDS</strong>
+              Last: <strong className="font-semibold text-neutral-900 dark:text-neutral-100">{lastShot.rounds} RDS</strong>
               <span className="text-neutral-500 dark:text-neutral-400"> · {relativeTime(lastShot.occurredAt)}</span>
             </span>
           </span>
           {lastShotPhotoTarget != null ? (
-            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-green-500/15 text-green-700 dark:text-green-300 border border-green-500/35 shrink-0">
-              ✓ Photo saved (T{lastShotPhotoTarget})
+            <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/35 shrink-0">
+              ✓ Photo (T{lastShotPhotoTarget})
             </span>
           ) : onSnapTarget ? (
             <button
               type="button"
               disabled={isBusy || snappingTarget}
               onClick={() => onSnapTarget(formatTargetStringCaption(activeTarget, weapon.name, lastShot.rounds), lastShot.id)}
-              className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/40 cursor-pointer disabled:opacity-50 transition-colors shrink-0"
+              className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-amber-500/15 hover:bg-amber-500/25 text-amber-800 dark:text-amber-200 border border-amber-500/40 cursor-pointer disabled:opacity-75 transition-colors shrink-0"
             >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-                <circle cx="12" cy="13" r="3" />
-              </svg>
-              <span>{snappingTarget ? 'Snapping…' : `No photo yet · Snap T${activeTarget}`}</span>
+              {snappingTarget ? (
+                <svg width="12" height="12" viewBox="0 0 18 18" className="-rotate-90 shrink-0" aria-hidden="true">
+                  <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.4" />
+                  <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeWidth="2.4" strokeDasharray="44" className="snap-ring-run" />
+                </svg>
+              ) : (
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
+                  <circle cx="12" cy="13" r="3" />
+                </svg>
+              )}
+              <span>{snappingTarget ? 'Saving…' : `Snap T${activeTarget}`}</span>
             </button>
           ) : null}
         </div>
       ) : null}
-      <div className="mt-3 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 p-3">
-        {(stage === 'shoot' || inventoryItems.length === 0) && (
-          <div className={inventoryItems.length > 1 || inventoryItems.length === 0 ? 'mb-3' : ''}>
-            {stage === 'shoot' && inventoryItems.length > 1 ? (
-              <div className="flex flex-wrap justify-center gap-2">
-                {inventoryItems.map(it => {
-                  const t = typeForId(it.ammoTypeId)
-                  const sel = it.ammoTypeId === selectedTypeId
-                  return (
-                    <button type="button" key={it.ammoTypeId}
-                      onClick={() => { setAmmoTypeId(it.ammoTypeId); setRounds(0) }}
-                      className={`px-3 py-1.5 rounded-full border text-sm cursor-pointer ${sel ? 'bg-black text-white border-black' : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:bg-white dark:hover:bg-neutral-800'}`}>
-                      {t?.name ?? `Type #${it.ammoTypeId}`} · {it.rounds}
-                    </button>
-                  )
-                })}
-              </div>
-            ) : inventoryItems.length === 0 ? (
-              <p className="text-sm text-neutral-500 dark:text-neutral-400 text-center">{stage === 'load' ? 'No matching ammo in the bag.' : 'Nothing loaded.'}</p>
-            ) : null}
+      {/* Compact round-cycle stats & progress */}
+      <div className="mt-2.5 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 p-2.5">
+        {stage === 'shoot' && inventoryItems.length > 1 && (
+          <div className="flex flex-wrap justify-center gap-1.5 mb-2">
+            {inventoryItems.map(it => {
+              const t = typeForId(it.ammoTypeId)
+              const sel = it.ammoTypeId === selectedTypeId
+              return (
+                <button type="button" key={it.ammoTypeId}
+                  onClick={() => { setAmmoTypeId(it.ammoTypeId); setRounds(0) }}
+                  className={`px-2.5 py-1 rounded-full border text-xs cursor-pointer ${sel ? 'bg-black text-white border-black dark:bg-white dark:text-black' : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700'}`}>
+                  {t?.name ?? `Type #${it.ammoTypeId}`} · {it.rounds}
+                </button>
+              )
+            })}
           </div>
         )}
-        {stage === 'shoot' && (() => {
-          const active = typeForId(selectedTypeId)
-          return active ? (
-            <div className="flex items-center justify-center gap-2 mb-3">
-              <span className="text-xs font-semibold tracking-wide text-neutral-500 dark:text-neutral-400 uppercase">Ammo</span>
-              <span className="text-xs bg-black text-white px-3 py-1 rounded-full font-medium">{active.name}</span>
-            </div>
-          ) : null
-        })()}
+        {inventoryItems.length === 0 && (
+          <p className="text-xs text-neutral-500 dark:text-neutral-400 text-center mb-2">{stage === 'load' ? 'No matching ammo in the bag.' : 'Nothing loaded.'}</p>
+        )}
+        {/* Visual 2-step round cycle bar */}
+        <div className="flex items-center justify-between gap-2 mb-2 px-0.5">
+          <div className="flex items-center gap-1.5 text-[11px] font-semibold">
+            <span className={`px-2 py-0.5 rounded-full ${stage === 'load' ? 'bg-amber-600 text-white' : 'bg-neutral-200 dark:bg-neutral-700 text-neutral-500 dark:text-neutral-400'}`}>1. Load</span>
+            <span className="text-neutral-400" aria-hidden="true">→</span>
+            <span className={`px-2 py-0.5 rounded-full ${stage === 'shoot' ? 'bg-red-600 text-white' : 'bg-neutral-200 dark:bg-neutral-700 text-neutral-500 dark:text-neutral-400'}`}>2. Shoot</span>
+          </div>
+          {(() => {
+            const active = typeForId(stage === 'load' && !showLoadAdjuster && redoAmmo ? redoAmmo.id : selectedTypeId)
+            return active ? (
+              <span className="text-[11px] text-neutral-600 dark:text-neutral-300 font-medium truncate max-w-[160px]">{active.name}</span>
+            ) : null
+          })()}
+        </div>
         <div className="grid grid-cols-2 gap-2">
-          <div className="rounded-lg border border-amber-300 bg-amber-50 px-3 py-3 text-center dark:border-amber-700 dark:bg-amber-950">
-            <p className="text-xs font-semibold tracking-wide text-amber-800 dark:text-amber-200 uppercase">
-              {stage === 'load'
-                ? `In Bag${!showLoadAdjuster && redoAmmo ? ` (${redoAmmo.name.split(' ')[0]})` : ''}`
-                : 'Loaded'}
+          <div className="rounded-lg border border-amber-300 bg-amber-50 px-2.5 py-2 text-center dark:border-amber-700 dark:bg-amber-950">
+            <p className="text-[10px] font-semibold tracking-wide text-amber-800 dark:text-amber-200 uppercase">
+              {stage === 'load' ? 'In Bag' : 'Loaded'}
             </p>
-            <p className="text-2xl font-bold text-amber-700 dark:text-amber-300 tabular-nums">
+            <p className="text-xl font-bold text-amber-700 dark:text-amber-300 tabular-nums leading-tight">
               {stage === 'load'
                 ? (!showLoadAdjuster && hasQuickRepeat ? redoAvail : inBag).toLocaleString()
                 : loadedForAmmo.toLocaleString()}
-              <span className="text-xs font-bold ml-1">RDS</span>
+              <span className="text-[10px] font-bold ml-1">RDS</span>
             </p>
           </div>
-          <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-3 text-center dark:border-red-800 dark:bg-red-950">
-            <p className="text-xs font-semibold tracking-wide text-red-700 dark:text-red-300 uppercase">Fired</p>
-            <p className="text-2xl font-bold text-red-600 dark:text-red-400 tabular-nums">{firedForAmmo.toLocaleString()}<span className="text-xs font-bold ml-1">RDS</span></p>
+          <div className="rounded-lg border border-red-200 bg-red-50 px-2.5 py-2 text-center dark:border-red-800 dark:bg-red-950">
+            <p className="text-[10px] font-semibold tracking-wide text-red-700 dark:text-red-300 uppercase">Fired</p>
+            <p className="text-xl font-bold text-red-600 dark:text-red-400 tabular-nums leading-tight">{firedForAmmo.toLocaleString()}<span className="text-[10px] font-bold ml-1">RDS</span></p>
           </div>
         </div>
       </div>
@@ -3655,14 +3758,14 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
           {error && <p className="text-red-500 text-xs mt-2">{error}</p>}
 
           {!showLoadAdjuster && hasQuickRepeat && lastLoad ? (
-            <div className={`mt-4 ${onSnapTarget && lastShot ? 'grid grid-cols-[1fr_auto] gap-2' : ''}`}>
+            <div className={`mt-3 ${snapActionButton ? 'grid grid-cols-[1fr_auto] gap-2' : ''}`}>
               <button
                 type="button"
                 onClick={repeatLastLoad}
                 disabled={isBusy || repeatQty <= 0}
                 aria-busy={pendingAction === 'repeat'}
                 aria-label={`Reload ${repeatQty} rounds${redoAmmo ? ` of ${redoAmmo.name}` : ''}`}
-                className="w-full min-h-[54px] py-3.5 px-4 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-base font-bold active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                className="w-full min-h-[52px] py-3 px-4 bg-amber-600 hover:bg-amber-700 text-white rounded-xl text-base font-bold active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
               >
                 {pendingAction === 'repeat' ? (
                   <>{spinnerIcon}<span>Loading {repeatQty} RDS…</span></>
@@ -3670,60 +3773,38 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
                   <>
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M17 2l4 4-4 4" /><path d="M3 11v-1a4 4 0 014-4h14" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 01-4 4H3" /></svg>
                     <span>Reload {repeatQty} RDS</span>
-                    {redoAmmo && <span className="text-xs font-semibold opacity-90 truncate max-w-[140px]">· {redoAmmo.name}</span>}
+                    {redoAmmo && <span className="text-xs font-semibold opacity-90 truncate max-w-[120px]">· {redoAmmo.name}</span>}
                   </>
                 )}
               </button>
-              {onSnapTarget && lastShot && (
-                <button
-                  type="button"
-                  onClick={() => onSnapTarget(formatTargetStringCaption(activeTarget, weapon.name, lastShot.rounds), lastShot.id)}
-                  disabled={isBusy || snappingTarget}
-                  aria-label={`Snap photo for Target ${activeTarget}`}
-                  title={`Snap photo for Target ${activeTarget}`}
-                  className={`min-h-[54px] px-3.5 rounded-xl text-xs font-bold active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5 shrink-0 ${
-                    lastShotPhotoTarget != null
-                      ? 'bg-neutral-100 hover:bg-neutral-200 dark:bg-neutral-800 dark:hover:bg-neutral-700 text-neutral-700 dark:text-neutral-200 border border-neutral-300 dark:border-neutral-600'
-                      : 'bg-neutral-900 hover:bg-neutral-800 dark:bg-white dark:hover:bg-neutral-200 text-white dark:text-neutral-900'
-                  }`}
-                >
-                  {snappingTarget ? (
-                    spinnerIcon
-                  ) : (
-                    <>
-                      <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                        <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z" />
-                        <circle cx="12" cy="13" r="3" />
-                      </svg>
-                      <span>{lastShotPhotoTarget != null ? `T${activeTarget} +` : `T${activeTarget}`}</span>
-                    </>
-                  )}
-                </button>
-              )}
+              {snapActionButton}
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => act('load')}
-              disabled={isBusy || rounds === 0 || inBag === 0}
-              aria-busy={pendingAction === 'load'}
-              className={`w-full mt-4 min-h-[54px] py-3.5 px-4 rounded-xl text-base font-bold active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed flex items-center justify-center gap-2 ${
-                isSameAsLastLoad
-                  ? 'bg-amber-600 hover:bg-amber-700 text-white'
-                  : 'bg-black hover:opacity-85 text-white dark:bg-white dark:text-black'
-              }`}
-            >
-              {pendingAction === 'load' ? (
-                <>{spinnerIcon}<span>Loading {rounds} RDS…</span></>
-              ) : isSameAsLastLoad ? (
-                <>
-                  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M17 2l4 4-4 4" /><path d="M3 11v-1a4 4 0 014-4h14" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 01-4 4H3" /></svg>
-                  <span>Reload {rounds} RDS</span>
-                </>
-              ) : (
-                <span>Load {rounds > 0 ? `${rounds} RDS` : 'Rounds'}</span>
-              )}
-            </button>
+            <div className={`mt-3 ${snapActionButton ? 'grid grid-cols-[1fr_auto] gap-2' : ''}`}>
+              <button
+                type="button"
+                onClick={() => act('load')}
+                disabled={isBusy || rounds === 0 || inBag === 0}
+                aria-busy={pendingAction === 'load'}
+                className={`w-full min-h-[52px] py-3 px-4 rounded-xl text-base font-bold active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed flex items-center justify-center gap-2 ${
+                  isSameAsLastLoad
+                    ? 'bg-amber-600 hover:bg-amber-700 text-white'
+                    : 'bg-black hover:opacity-85 text-white dark:bg-white dark:text-black'
+                }`}
+              >
+                {pendingAction === 'load' ? (
+                  <>{spinnerIcon}<span>Loading {rounds} RDS…</span></>
+                ) : isSameAsLastLoad ? (
+                  <>
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" aria-hidden="true"><path d="M17 2l4 4-4 4" /><path d="M3 11v-1a4 4 0 014-4h14" /><path d="M7 22l-4-4 4-4" /><path d="M21 13v1a4 4 0 01-4 4H3" /></svg>
+                    <span>Reload {rounds} RDS</span>
+                  </>
+                ) : (
+                  <span>Load {rounds > 0 ? `${rounds} RDS` : 'Rounds'}</span>
+                )}
+              </button>
+              {snapActionButton}
+            </div>
           )}
 
           {hasQuickRepeat && lastLoad && (
@@ -3747,12 +3828,12 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
         </>
       ) : (
         <>
-          <div className="flex mt-4 rounded-xl overflow-hidden border border-neutral-200 dark:border-neutral-700">
+          <div className="flex mt-3 rounded-xl overflow-hidden border border-neutral-200 dark:border-neutral-700">
             {holdingShotConfirm && recentShot ? (
               <div
                 role="status"
                 aria-live="polite"
-                className="flex-1 py-4 px-4 bg-green-600 text-white text-base sm:text-lg font-bold transition-colors duration-200 flex items-center justify-center gap-2.5 min-h-[68px]"
+                className="flex-1 py-3.5 px-4 bg-green-600 text-white text-base sm:text-lg font-bold transition-colors duration-200 flex items-center justify-center gap-2.5 min-h-[58px]"
               >
                 <button
                   type="button"
@@ -3762,7 +3843,7 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
                 >
                   <svg key={recentShot.nonce} width="18" height="18" viewBox="0 0 18 18" className="-rotate-90 shrink-0" aria-hidden="true">
                     <circle cx="9" cy="9" r="7" fill="none" stroke="rgba(255,255,255,0.28)" strokeWidth="2.2" />
-                    <circle cx="9" cy="9" r="7" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeDasharray="44" className="range-ring-run" />
+                    <circle cx="9" cy="9" r="7" fill="none" stroke="#ffffff" strokeWidth="2.2" strokeDasharray="44" className="range-ring-run" style={{ animationDuration: `${shotCooldownMs}ms` }} />
                   </svg>
                   <span>✓ Shot {recentShot.rounds.toLocaleString()} RDS</span>
                 </button>
@@ -3782,7 +3863,7 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
                 <button type="button" onClick={() => act('shoot', true)}
                   disabled={isBusy || loadedForAmmo === 0}
                   aria-busy={pendingAction === 'shoot'}
-                  className="flex-1 py-5 bg-red-600 text-white text-lg font-bold hover:bg-red-700 active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 min-h-[68px]">
+                  className="flex-1 py-4 bg-red-600 text-white text-base sm:text-lg font-bold hover:bg-red-700 active:scale-[0.99] transition-[background-color,transform] duration-150 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 min-h-[58px]">
                   {pendingAction === 'shoot' ? (
                     <>{spinnerIcon}<span>Recording {loadedForAmmo.toLocaleString()} RDS…</span></>
                   ) : recentShot?.undone ? (
@@ -3800,7 +3881,7 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
           </div>
           {error && <p className="text-red-500 text-xs mt-2">{error}</p>}
           {showPartial && (
-            <div className="mt-3 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 p-3">
+            <div className="mt-2.5 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800 p-3">
               <div className="flex items-center justify-center gap-4">
                 <button type="button" onClick={() => step(-1)} disabled={rounds <= 0}
                   className="w-10 h-10 flex items-center justify-center border bg-white dark:bg-neutral-900 rounded-lg text-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-40">−</button>
@@ -3809,7 +3890,7 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
                 <button type="button" onClick={() => step(1)} disabled={rounds >= cap}
                   className="w-10 h-10 flex items-center justify-center border bg-white dark:bg-neutral-900 rounded-lg text-lg hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-40">+</button>
               </div>
-              <div className="flex flex-wrap justify-center gap-2 mt-3">
+              <div className="flex flex-wrap justify-center gap-2 mt-2.5">
                 {[5, 10].map(n => (
                   <button type="button" key={n} onClick={() => setRoundsClamped(rounds + n)} disabled={rounds + n > cap}
                     className="px-3 py-1.5 border bg-white dark:bg-neutral-900 rounded-lg text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-40">+{n}</button>
@@ -3818,12 +3899,12 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
                   className="px-3 py-1.5 border bg-white dark:bg-neutral-900 rounded-lg text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer">All</button>
               </div>
               <input type="text" placeholder="Note for this string (optional)" value={note}
-                onChange={e => setNote(e.target.value)} className="px-3 py-2 border rounded-lg text-sm w-full mt-3 bg-white dark:bg-neutral-900" />
-              <div className="flex gap-2 mt-3">
+                onChange={e => setNote(e.target.value)} className="px-3 py-2 border rounded-lg text-sm w-full mt-2.5 bg-white dark:bg-neutral-900" />
+              <div className="flex gap-2 mt-2.5">
                 <button type="button" onClick={() => act('shoot')}
                   disabled={isBusy || rounds === 0 || loadedForAmmo === 0}
                   aria-busy={pendingAction === 'partial-shoot'}
-                  className="flex-1 py-3 bg-red-600 text-white rounded-xl text-base font-bold hover:bg-red-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
+                  className="flex-1 py-2.5 bg-red-600 text-white rounded-xl text-base font-bold hover:bg-red-700 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2">
                   {pendingAction === 'partial-shoot' ? (
                     <>{spinnerIcon}<span>Recording {rounds} RDS…</span></>
                   ) : (
@@ -3831,13 +3912,22 @@ function WeaponRangeCard({ weapon, bag, ammoTypes, gunLoaded, strings, onAction,
                   )}
                 </button>
                 <button type="button" onClick={endRound} disabled={isBusy}
-                  className="px-4 py-3 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-900 rounded-xl text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">End Round</button>
+                  className="px-3.5 py-2.5 border border-neutral-300 dark:border-neutral-600 bg-white dark:bg-neutral-900 rounded-xl text-xs font-medium hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">Unload</button>
               </div>
             </div>
           )}
           {!showPartial && remainingTotal > 0 && (
-            <button type="button" onClick={endRound} disabled={isBusy}
-              className="w-full mt-3 py-3 border border-neutral-300 dark:border-neutral-600 rounded-xl text-sm hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">End Round — return {remainingTotal} to bag</button>
+            <div className="mt-2 flex items-center justify-between text-[11px] text-neutral-500 dark:text-neutral-400 px-0.5">
+              <span>Shooting all rounds finishes this string automatically.</span>
+              <button
+                type="button"
+                onClick={endRound}
+                disabled={isBusy}
+                className="font-semibold text-neutral-600 dark:text-neutral-300 hover:text-neutral-900 dark:hover:text-neutral-100 underline cursor-pointer disabled:opacity-50 shrink-0 ml-2"
+              >
+                Unload {remainingTotal} to bag
+              </button>
+            </div>
           )}
         </>
       )}
@@ -3989,7 +4079,7 @@ function AddAmmoModal({ ammoTypes, caption, onSubmit, onClose, allowNew = true }
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop">
-      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 max-w-sm w-full max-h-[90vh] overflow-y-auto anim-sheet">
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 p-6 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:pb-6 max-w-sm w-full max-h-[85dvh] overflow-y-auto anim-sheet">
         <h3 className="text-lg font-semibold text-neutral-900 dark:text-neutral-100">Add Ammo</h3>
         <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1">{caption}</p>
 
@@ -4218,6 +4308,8 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
   const [paperworkCachedIds, setPaperworkCachedIds] = useState<Set<number>>(new Set())
   const [paperworkCaching, setPaperworkCaching] = useState(false)
   const [savedRanges, setSavedRanges] = useState<SavedRange[]>([])
+  const [savingRangeTag, setSavingRangeTag] = useState(false)
+  const [shotCooldownMs, setShotCooldownMs] = useState<number>(() => getShotCooldownMs())
   const [gearAccessoriesAll, setGearAccessoriesAll] = useState<WeaponAccessory[]>([])
   const activeTargetKey = `ay-armory-active-target:${initialSession.id}`
   const [activeTarget, setActiveTarget] = useState<number>(() => {
@@ -4480,6 +4572,22 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
     [savedRanges, session.rangeId],
   )
 
+  const handleTagSessionRange = async (nextRangeId: number | null) => {
+    setSavingRangeTag(true)
+    try {
+      const res = await apiFetch(`/ammo/range-days/${session.id}/range`, {
+        method: 'PATCH',
+        body: JSON.stringify({ rangeId: nextRangeId }),
+      })
+      if (res.ok) {
+        const updated = await res.json()
+        setSession(prev => ({ ...prev, rangeId: updated.rangeId ?? null }))
+      }
+    } finally {
+      setSavingRangeTag(false)
+    }
+  }
+
   const paperworkAllRelevantDocs = useMemo(() => {
     const map = new Map<number, DocumentItem>()
     for (const item of paperworkNfaItems) if (item.stampDoc) map.set(item.stampDoc.id, item.stampDoc)
@@ -4560,20 +4668,24 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
     if (action === 'shoot' && data.string) {
       setStrings(prev => [...prev, data.string])
       clearShotTimer(weaponId)
-      const nonce = Date.now()
-      setRecentShotByWeapon(prev => ({
-        ...prev,
-        [weaponId]: { rounds, stringId: data.string.id, nonce },
-      }))
-      shotTimersRef.current[weaponId] = window.setTimeout(() => {
-        delete shotTimersRef.current[weaponId]
-        setRecentShotByWeapon(prev => {
-          if (prev[weaponId]?.nonce !== nonce) return prev
-          const next = { ...prev }
-          delete next[weaponId]
-          return next
-        })
-      }, 4000)
+      if (shotCooldownMs > 0) {
+        const nonce = Date.now()
+        setRecentShotByWeapon(prev => ({
+          ...prev,
+          [weaponId]: { rounds, stringId: data.string.id, nonce },
+        }))
+        shotTimersRef.current[weaponId] = window.setTimeout(() => {
+          delete shotTimersRef.current[weaponId]
+          setRecentShotByWeapon(prev => {
+            if (prev[weaponId]?.nonce !== nonce) return prev
+            const next = { ...prev }
+            delete next[weaponId]
+            return next
+          })
+        }, shotCooldownMs)
+      } else {
+        dismissRecentShot(weaponId)
+      }
     } else if (action === 'load') {
       dismissRecentShot(weaponId)
     }
@@ -4784,6 +4896,43 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
                 <span className="font-normal opacity-80">· {relativeTime(sessionLastShot.occurredAt)}</span>
               )}
             </span>
+            {savedRanges.length > 0 && (
+              <label className="inline-flex items-center gap-1 text-xs rounded-full border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200 shrink-0 pl-2.5 pr-1 py-0.5">
+                <span className="text-neutral-400 dark:text-neutral-500 text-[11px]" aria-hidden="true">📍</span>
+                <select
+                  aria-label="Tag range for this session"
+                  disabled={savingRangeTag}
+                  value={session.rangeId ?? ''}
+                  onChange={(e) => void handleTagSessionRange(e.target.value ? Number(e.target.value) : null)}
+                  className="bg-transparent text-xs font-medium text-neutral-700 dark:text-neutral-200 focus:outline-none cursor-pointer pr-6 py-0.5 max-w-[140px] truncate"
+                >
+                  <option value="">+ Tag range</option>
+                  {savedRanges.map(r => (
+                    <option key={r.id} value={r.id}>{r.name}</option>
+                  ))}
+                </select>
+              </label>
+            )}
+            <label
+              className="inline-flex items-center gap-1 text-xs rounded-full border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-300 shrink-0 pl-2.5 pr-1 py-0.5"
+              title="Shot cooldown & undo window after shooting"
+            >
+              <span className="text-neutral-400 dark:text-neutral-500 text-[11px]" aria-hidden="true">⏱</span>
+              <select
+                aria-label="Shot cooldown duration"
+                value={shotCooldownMs}
+                onChange={(e) => {
+                  const next = Number(e.target.value)
+                  setShotCooldownMs(next)
+                  saveShotCooldownMs(next)
+                }}
+                className="bg-transparent text-xs font-medium text-neutral-700 dark:text-neutral-200 focus:outline-none cursor-pointer pr-6 py-0.5"
+              >
+                {SHOT_COOLDOWN_OPTIONS.map(opt => (
+                  <option key={opt.ms} value={opt.ms}>{opt.label}</option>
+                ))}
+              </select>
+            </label>
             {hasRangeGear && (
               <button
                 type="button"
@@ -4803,20 +4952,9 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
         </div>
       </header>
 
-      <main className="mx-auto max-w-4xl px-4 sm:px-6 py-6 sm:py-8 space-y-8">
+      <main className="mx-auto max-w-4xl px-3.5 sm:px-6 py-3 sm:py-6 space-y-5 sm:space-y-7">
         {/* Per-weapon Load / Shoot / Return — Deck 3 swipeable deck + compact status dock */}
         <section>
-          <div className="flex items-baseline justify-between gap-2 mb-3">
-            <h2 className="text-lg font-semibold">Weapons</h2>
-            {weapons.length > 1 && (() => {
-              const currentIdx = Math.max(0, weapons.findIndex(w => w.id === (activeWeaponId ?? weapons[0]?.id)))
-              return (
-                <span className="text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">
-                  Swipe or tap · {currentIdx + 1} / {weapons.length}
-                </span>
-              )
-            })()}
-          </div>
           {weapons.length === 0 ? (
             <p className="text-neutral-400 dark:text-neutral-500 text-sm">No weapons selected for this range day.</p>
           ) : (
@@ -4986,6 +5124,7 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
                                 recentShot={recentShot}
                                 onUndoShot={(stringId) => undoRecentShot(w.id, stringId)}
                                 onDismissShot={() => dismissRecentShot(w.id)}
+                                shotCooldownMs={shotCooldownMs}
                                 primaryPhotoId={weaponPhotos[w.id]?.photoId ?? null}
                                 onSnapTarget={triggerSnapTarget}
                                 snappingTarget={snappingTarget}
@@ -6192,7 +6331,7 @@ function WeaponFormModal({
       onClick={() => { if (!busy) onClose() }}
     >
       <div
-        className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet"
+        className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 shadow-xl max-w-lg w-full max-h-[85dvh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet"
         onClick={e => e.stopPropagation()}
       >
         <div className="p-5">
@@ -6871,7 +7010,7 @@ function MaintenanceModal({ weapon, totalRounds, maintenance, initialTab, onClos
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop" onClick={onClose}>
-      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet" onClick={e => e.stopPropagation()}>
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[85dvh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet" onClick={e => e.stopPropagation()}>
         <div className="p-5">
           {/* Header */}
           <div className="flex items-start justify-between gap-3">
@@ -7655,7 +7794,7 @@ function SafeAccessoryModal({
 }) {
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop" onClick={onClose}>
-      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet" onClick={e => e.stopPropagation()}>
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[85dvh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet" onClick={e => e.stopPropagation()}>
         <div className="p-5">
           <div className="flex items-start justify-between gap-3 mb-4">
             <div>
@@ -7918,7 +8057,7 @@ function GearModal({
 
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop" onClick={onClose}>
-      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet" onClick={e => e.stopPropagation()}>
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[85dvh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet" onClick={e => e.stopPropagation()}>
         <div className="p-5">
           {/* Header */}
           <div className="flex items-start justify-between gap-3">
@@ -10346,12 +10485,14 @@ function formatSessionDuration(started: Date | null, ended: Date | null): string
   return m === 0 ? `${h}h` : `${h}h ${m}m`
 }
 
-function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: () => void }) {
+function RangeDayDetailView({ sessionId, onBack, onRangeChanged }: { sessionId: number; onBack: () => void; onRangeChanged?: (rangeId: number | null) => void }) {
   const confirmDialog = useConfirm()
   const [detail, setDetail] = useState<any>(null)
   const [txs, setTxs] = useState<any[]>([])
   const [loading, setLoading] = useState(true)
   const [ammoTypes, setAmmoTypes] = useState<AmmoType[]>([])
+  const [savedRanges, setSavedRanges] = useState<SavedRange[]>([])
+  const [savingRange, setSavingRange] = useState(false)
   const [gearExpanded, setGearExpanded] = useState(false)
 
   useEffect(() => {
@@ -10361,15 +10502,35 @@ function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: 
       apiFetch(`/ammo/range-days/${sessionId}`).then(r => r.ok ? r.json() : null),
       apiFetch(`/ammo/range-days/${sessionId}/transactions`).then(r => r.ok ? r.json() : []),
       apiFetch('/ammo/types').then(r => r.ok ? r.json() : []),
-    ]).then(([d, t, a]) => {
+      listRanges().catch(() => [] as SavedRange[]),
+    ]).then(([d, t, a, rngs]) => {
       if (cancelled) return
       setDetail(d)
       setTxs(Array.isArray(t) ? t : [])
       setAmmoTypes(Array.isArray(a) ? a : [])
+      setSavedRanges(Array.isArray(rngs) ? rngs : [])
       setLoading(false)
     })
     return () => { cancelled = true }
   }, [sessionId])
+
+  const handleTagRange = async (nextRangeId: number | null) => {
+    setSavingRange(true)
+    try {
+      const res = await apiFetch(`/ammo/range-days/${sessionId}/range`, {
+        method: 'PATCH',
+        body: JSON.stringify({ rangeId: nextRangeId }),
+      })
+      if (res.ok) {
+        const updated = await res.json()
+        const resolved = updated.rangeId ?? null
+        setDetail((prev: any) => prev ? { ...prev, rangeId: resolved } : prev)
+        onRangeChanged?.(resolved)
+      }
+    } finally {
+      setSavingRange(false)
+    }
+  }
 
   const typeById = useMemo(() => new Map(ammoTypes.map(t => [t.id, t])), [ammoTypes])
 
@@ -10463,6 +10624,30 @@ function RangeDayDetailView({ sessionId, onBack }: { sessionId: number; onBack: 
           <div className="min-w-0">
             <h2 className="text-2xl font-bold text-neutral-900 dark:text-neutral-100 break-words">{headline}</h2>
             <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1 tabular-nums">{dateSubtitle}</p>
+            {savedRanges.length > 0 && (
+              <div className="mt-2.5 flex items-center gap-2">
+                <label className={`inline-flex items-center gap-1.5 text-xs rounded-full border pl-2.5 pr-1 py-0.5 transition-colors ${
+                  detail.rangeId != null
+                    ? 'border-blue-200 dark:border-blue-800 bg-blue-50/70 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200'
+                    : 'border-dashed border-neutral-300 dark:border-neutral-600 bg-neutral-50 dark:bg-neutral-800/60 text-neutral-600 dark:text-neutral-300'
+                }`}>
+                  <span aria-hidden="true">📍</span>
+                  <select
+                    aria-label="Tag range for this trip"
+                    disabled={savingRange}
+                    value={detail.rangeId ?? ''}
+                    onChange={(e) => void handleTagRange(e.target.value ? Number(e.target.value) : null)}
+                    className="bg-transparent text-xs font-medium focus:outline-none cursor-pointer pr-6 py-0.5 max-w-[220px] truncate"
+                  >
+                    <option value="">{detail.rangeId != null ? 'No range (untag)' : '+ Tag range'}</option>
+                    {savedRanges.map(r => (
+                      <option key={r.id} value={r.id}>{r.name}</option>
+                    ))}
+                  </select>
+                </label>
+                {savingRange && <span className="text-[11px] text-neutral-400">Saving…</span>}
+              </div>
+            )}
           </div>
           <span className={`text-xs px-2.5 py-1 rounded-full font-medium shrink-0 ${
             isActive
@@ -10886,9 +11071,9 @@ function PackingChecklistModal({
   const pct = total > 0 ? Math.round((packed / total) * 100) : 0
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 p-0 sm:p-4 anim-backdrop" onClick={onClose}>
+    <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/40 pt-[max(0.75rem,env(safe-area-inset-top))] px-0 pb-0 sm:p-4 anim-backdrop" onClick={onClose}>
       <div
-        className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[90vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet"
+        className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 max-w-lg w-full max-h-[85dvh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet"
         onClick={e => e.stopPropagation()}
       >
         <div className="p-5 space-y-4">
@@ -11115,6 +11300,8 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
   const [checklistSessionId, setChecklistSessionId] = useState<number | null>(null)
   const [actionError, setActionError] = useState('')
   const [ammoTypes, setAmmoTypes] = useState<AmmoType[]>([])
+  const [savedRanges, setSavedRanges] = useState<SavedRange[]>([])
+  const [taggingSessionId, setTaggingSessionId] = useState<number | null>(null)
   const [stageDetail, setStageDetail] = useState<Record<number, any>>({})
   const [searchQuery, setSearchQuery] = useState('')
   const [weaponFilter, setWeaponFilter] = useState('')
@@ -11129,7 +11316,26 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
   useEffect(load, [refreshKey])
   useEffect(() => {
     apiFetch('/ammo/types').then(r => r.ok ? r.json() : []).then(t => setAmmoTypes(Array.isArray(t) ? t : [])).catch(() => {})
+    listRanges().then(rngs => setSavedRanges(Array.isArray(rngs) ? rngs : [])).catch(() => {})
   }, [])
+  const rangeNameById = useMemo(() => new Map(savedRanges.map(r => [r.id, r.name])), [savedRanges])
+
+  const handleQuickTagRange = async (sessionId: number, rangeId: number | null) => {
+    setTaggingSessionId(sessionId)
+    try {
+      const res = await apiFetch(`/ammo/range-days/${sessionId}/range`, {
+        method: 'PATCH',
+        body: JSON.stringify({ rangeId }),
+      })
+      if (res.ok) {
+        const updated = await res.json()
+        const resolved = updated.rangeId ?? null
+        setSessions(prev => prev.map(x => x.id === sessionId ? { ...x, rangeId: resolved } : x))
+      }
+    } finally {
+      setTaggingSessionId(null)
+    }
+  }
   const stagedIds = sessions.filter((s: any) => s.status === 'staged').map((s: any) => s.id).sort().join(',')
   useEffect(() => {
     const ids = sessions.filter((s: any) => s.status === 'staged').map((s: any) => s.id)
@@ -11182,10 +11388,12 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
       if (weaponFilter && !ws.some(w => String(w.id) === weaponFilter)) return false
       if (!q) return true
       if (s.note && String(s.note).toLowerCase().includes(q)) return true
+      const rName = s.rangeId != null ? rangeNameById.get(s.rangeId) : null
+      if (rName && rName.toLowerCase().includes(q)) return true
       if (ws.some(w => w.name.toLowerCase().includes(q) || w.caliber.toLowerCase().includes(q))) return true
       return false
     })
-  }, [past, searchQuery, weaponFilter])
+  }, [past, searchQuery, weaponFilter, rangeNameById])
 
   const groupedPast = useMemo(() => {
     const groups: { key: string; label: string; totalRounds: number; sessions: any[] }[] = []
@@ -11210,7 +11418,17 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
     return groups
   }, [filteredPast])
 
-  if (viewingId != null) return <div key={`range-day-${viewingId}`} className="anim-push"><RangeDayDetailView sessionId={viewingId} onBack={() => setViewingId(null)} /></div>
+  if (viewingId != null) return (
+    <div key={`range-day-${viewingId}`} className="anim-push">
+      <RangeDayDetailView
+        sessionId={viewingId}
+        onBack={() => setViewingId(null)}
+        onRangeChanged={(rangeId) => {
+          setSessions(prev => prev.map(x => x.id === viewingId ? { ...x, rangeId } : x))
+        }}
+      />
+    </div>
+  )
 
   const hasFilters = searchQuery.trim() !== '' || weaponFilter !== ''
 
@@ -11457,18 +11675,50 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
                   const totalRounds = Number(s.totalRounds ?? 0)
                   const onSiteSpendCents = Number(s.onSiteSpendCents ?? 0)
                   const estimatedAmmoCostCents: number | null = s.estimatedAmmoCostCents != null ? Number(s.estimatedAmmoCostCents) : null
+                  const taggedRangeName = s.rangeId != null ? rangeNameById.get(s.rangeId) ?? null : null
                   return (
-                    <button
+                    <div
                       key={s.id}
-                      type="button"
+                      role="button"
+                      tabIndex={0}
                       onClick={() => setViewingId(s.id)}
+                      onKeyDown={(e) => {
+                        if (e.target !== e.currentTarget) return
+                        if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setViewingId(s.id) }
+                      }}
                       className="w-full text-left rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-4 py-3.5 hover:border-neutral-400 dark:hover:border-neutral-500 hover:shadow-sm transition-all cursor-pointer flex items-center justify-between gap-4"
                     >
                       <div className="min-w-0 flex-1">
                         <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 truncate">{headline}</p>
                         <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 tabular-nums">{dateShort} · {duration}</p>
-                        {(sessionWeapons.length > 0 || onSiteSpendCents > 0 || estimatedAmmoCostCents != null) && (
+                        {(taggedRangeName || savedRanges.length > 0 || sessionWeapons.length > 0 || onSiteSpendCents > 0 || estimatedAmmoCostCents != null) && (
                           <div className="flex flex-wrap items-center gap-1.5 mt-2">
+                            {taggedRangeName ? (
+                              <span className="text-[11px] px-2 py-0.5 rounded-full bg-blue-50 dark:bg-blue-950/40 text-blue-800 dark:text-blue-200 border border-blue-200/80 dark:border-blue-800/70 font-medium">
+                                📍 {taggedRangeName}
+                              </span>
+                            ) : savedRanges.length > 0 ? (
+                              <span
+                                onClick={(e) => e.stopPropagation()}
+                                onKeyDown={(e) => e.stopPropagation()}
+                                className="inline-flex items-center"
+                              >
+                                <select
+                                  aria-label={`Tag range for ${headline}`}
+                                  disabled={taggingSessionId === s.id}
+                                  value=""
+                                  onChange={(e) => {
+                                    if (e.target.value) void handleQuickTagRange(s.id, Number(e.target.value))
+                                  }}
+                                  className="text-[11px] pl-2 pr-6 py-0.5 rounded-full border border-dashed border-neutral-300 dark:border-neutral-600 bg-neutral-50 dark:bg-neutral-800/70 text-neutral-600 dark:text-neutral-300 hover:border-neutral-400 dark:hover:border-neutral-500 font-medium cursor-pointer focus:outline-none"
+                                >
+                                  <option value="">{taggingSessionId === s.id ? 'Tagging…' : '+ Tag range'}</option>
+                                  {savedRanges.map(r => (
+                                    <option key={r.id} value={r.id}>{r.name}</option>
+                                  ))}
+                                </select>
+                              </span>
+                            ) : null}
                             {sessionWeapons.map(w => (
                               <span
                                 key={w.id}
@@ -11508,7 +11758,7 @@ function RangeDaysTab({ onPack, onEdit, onRecap, hasActive, refreshKey = 0, onCh
                         </div>
                         <span className="text-neutral-300 dark:text-neutral-600 text-lg leading-none" aria-hidden="true">›</span>
                       </div>
-                    </button>
+                    </div>
                   )
                 })}
               </div>
@@ -11533,6 +11783,7 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
   const [exporting, setExporting] = useState(false)
   const [busy, setBusy] = useState(false)
   const [includeSensitiveVault, setIncludeSensitiveVault] = useState(true)
+  const [shotCooldownMs, setShotCooldownMs] = useState<number>(() => getShotCooldownMs())
   const [lastBackup, setLastBackup] = useState<BackupRecord | null>(getLastBackup)
   const fileRef = useRef<HTMLInputElement>(null)
 
@@ -11721,6 +11972,45 @@ function ExportImportTab({ onImported }: { onImported?: () => void }) {
           <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate mt-0.5">
             {lastBackup == null ? 'Download a backup below to protect your armory data.' : lastBackup.summary}
           </p>
+        </div>
+      </div>
+
+      {/* Live Range Day Preferences */}
+      <div className="mt-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5">
+        <div className="flex items-start justify-between gap-3">
+          <div>
+            <h4 className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">Range Day Shot Cooldown</h4>
+            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5">
+              How long the green shot confirmation &amp; Undo ring stays visible after shooting before returning to Load.
+            </p>
+          </div>
+          <span className="text-xs font-semibold tabular-nums px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-200 shrink-0">
+            {SHOT_COOLDOWN_OPTIONS.find(o => o.ms === shotCooldownMs)?.label ?? `${(shotCooldownMs / 1000).toFixed(1)}s`}
+          </span>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-1.5" role="radiogroup" aria-label="Post-shoot cooldown timing">
+          {SHOT_COOLDOWN_OPTIONS.map(opt => {
+            const active = shotCooldownMs === opt.ms
+            return (
+              <button
+                key={opt.ms}
+                type="button"
+                role="radio"
+                aria-checked={active}
+                onClick={() => {
+                  setShotCooldownMs(opt.ms)
+                  saveShotCooldownMs(opt.ms)
+                }}
+                className={`px-3 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer transition-colors ${
+                  active
+                    ? 'border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900'
+                    : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 hover:bg-neutral-50 dark:hover:bg-neutral-800'
+                }`}
+              >
+                {opt.label}
+              </button>
+            )
+          })}
         </div>
       </div>
 

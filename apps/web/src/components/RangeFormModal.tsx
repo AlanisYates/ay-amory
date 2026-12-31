@@ -207,7 +207,7 @@ function RangeFormModalInner({
       <form
         onSubmit={handleSubmit}
         onClick={(e) => e.stopPropagation()}
-        className="w-full sm:max-w-2xl max-h-[92vh] rounded-t-2xl sm:rounded-2xl bg-white dark:bg-neutral-900 border-t sm:border border-neutral-200 dark:border-neutral-800 shadow-2xl flex flex-col overflow-hidden anim-sheet"
+        className="w-full sm:max-w-2xl max-h-[88dvh] rounded-t-2xl sm:rounded-2xl bg-white dark:bg-neutral-900 border-t sm:border border-neutral-200 dark:border-neutral-800 shadow-2xl flex flex-col overflow-hidden anim-sheet"
       >
         {/* Header */}
         <div className="px-5 py-4 border-b border-neutral-200 dark:border-neutral-800 flex items-center justify-between gap-3">

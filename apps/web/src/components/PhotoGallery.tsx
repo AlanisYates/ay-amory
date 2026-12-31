@@ -154,14 +154,14 @@ function PhotoLightbox({
 
   return (
     <div
-      className="fixed inset-0 z-[70] bg-black/85 flex flex-col items-center justify-center p-4 anim-backdrop"
+      className="fixed inset-0 z-[70] bg-black/85 flex flex-col items-center justify-center pt-[max(1rem,env(safe-area-inset-top))] pb-[max(1rem,env(safe-area-inset-bottom))] px-4 anim-backdrop"
       onClick={onClose}
       role="dialog"
       aria-modal="true"
       aria-label="Photo viewer"
     >
       <div
-        className="w-full max-w-3xl bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 overflow-hidden shadow-2xl flex flex-col max-h-[90vh] anim-dialog"
+        className="w-full max-w-3xl bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 overflow-hidden shadow-2xl flex flex-col max-h-[88dvh] anim-dialog"
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-neutral-200 dark:border-neutral-800 text-xs text-neutral-500 dark:text-neutral-400">
@@ -632,12 +632,24 @@ export function PhotoGallery({
               <button
                 type="button"
                 disabled={snappingBaseline || uploading}
+                aria-busy={snappingBaseline}
                 onClick={onNewTargetBaseline}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 cursor-pointer disabled:opacity-50 transition-colors"
+                className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border cursor-pointer disabled:opacity-75 transition-colors ${
+                  snappingBaseline
+                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-800 dark:text-amber-200'
+                    : 'border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300'
+                }`}
                 title="Hang a fresh target or tape over holes, snap its baseline photo, and switch active target"
               >
-                <CameraIcon className="w-3.5 h-3.5" />
-                <span>{snappingBaseline ? 'Snapping…' : '+ New Target'}</span>
+                {snappingBaseline ? (
+                  <svg width="14" height="14" viewBox="0 0 18 18" className="-rotate-90 shrink-0" aria-hidden="true">
+                    <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeOpacity="0.25" strokeWidth="2.2" />
+                    <circle cx="9" cy="9" r="7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeDasharray="44" className="snap-ring-run" />
+                  </svg>
+                ) : (
+                  <CameraIcon className="w-3.5 h-3.5" />
+                )}
+                <span>{snappingBaseline ? 'Saving…' : '+ New Target'}</span>
               </button>
             )}
             {photos.length > 0 && downloadZipBtn}

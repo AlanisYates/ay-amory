@@ -201,7 +201,7 @@ export function DocumentViewerModal({
 
   return (
     <div className="fixed inset-0 z-[75] bg-black/70 flex items-center justify-center p-4 anim-backdrop" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="w-full max-w-5xl max-h-[92vh] bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-2xl overflow-hidden flex flex-col anim-dialog" onClick={(e) => e.stopPropagation()}>
+      <div className="w-full max-w-5xl max-h-[88dvh] bg-white dark:bg-neutral-900 rounded-xl border border-neutral-200 dark:border-neutral-700 shadow-2xl overflow-hidden flex flex-col anim-dialog" onClick={(e) => e.stopPropagation()}>
         <div className="px-4 py-3 border-b border-neutral-200 dark:border-neutral-800 flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
@@ -375,7 +375,7 @@ export function DocumentUploadModal({
 
   return (
     <div className="fixed inset-0 z-[75] bg-black/50 flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop" onClick={() => { if (!busy) onClose() }} role="dialog" aria-modal="true">
-      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 shadow-xl max-w-lg w-full max-h-[90vh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet" onClick={(e) => e.stopPropagation()}>
+      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 shadow-xl max-w-lg w-full max-h-[85dvh] overflow-y-auto pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet" onClick={(e) => e.stopPropagation()}>
         <div className="p-5">
           <div className="flex items-start justify-between gap-3 mb-4">
             <div>

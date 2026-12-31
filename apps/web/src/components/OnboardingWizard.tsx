@@ -473,7 +473,7 @@ export function OnboardingWizard({
   return (
     <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/55 p-0 sm:p-4 overflow-y-auto anim-backdrop" onClick={onClose}>
       <div
-        className="bg-white dark:bg-neutral-900 border-t sm:border border-neutral-200 dark:border-neutral-700 rounded-t-2xl sm:rounded-2xl shadow-2xl max-w-2xl w-full sm:my-auto overflow-hidden flex flex-col max-h-[92vh] pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet"
+        className="bg-white dark:bg-neutral-900 border-t sm:border border-neutral-200 dark:border-neutral-700 rounded-t-2xl sm:rounded-2xl shadow-2xl max-w-2xl w-full sm:my-auto overflow-hidden flex flex-col max-h-[88dvh] pb-[env(safe-area-inset-bottom)] sm:pb-0 anim-sheet"
         onClick={e => e.stopPropagation()}
       >
         {/* Top bar + stepper */}
