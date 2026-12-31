@@ -417,6 +417,34 @@ ammo.patch('/range-days/:id/gear', async (c) => {
   return c.json(updated)
 })
 
+// PATCH /ammo/range-days/:id/range — tag or untag a range on any session (staged, active, or completed)
+ammo.patch('/range-days/:id/range', async (c) => {
+  const userId = getUserId(c)
+  const id = Number(c.req.param('id'))
+  const session = await ammoRepository.getRangeDaySession(id, userId)
+  if (!session) return c.json({ error: 'Not found' }, 404)
+  const body = await c.req.json()
+  if (body.rangeId === undefined) {
+    return c.json({ error: 'rangeId is required (number or null)' }, 400)
+  }
+  let rangeId: number | null
+  if (body.rangeId === null || body.rangeId === '') {
+    rangeId = null
+  } else {
+    const parsedId = Number(body.rangeId)
+    if (!Number.isInteger(parsedId) || parsedId <= 0) {
+      return c.json({ error: 'rangeId must be a positive integer or null' }, 400)
+    }
+    const ownedRange = await rangesRepository.getRange(parsedId, userId)
+    if (!ownedRange) {
+      return c.json({ error: 'rangeId does not refer to a range you own' }, 400)
+    }
+    rangeId = parsedId
+  }
+  const updated = await ammoRepository.updateRangeDayRange(id, rangeId)
+  return c.json(updated)
+})
+
 // PATCH /ammo/range-days/:id — edit a staged pack (note/ammo/weapons/rangeGear)
 ammo.patch('/range-days/:id', async (c) => {
   const userId = getUserId(c)

@@ -196,7 +196,14 @@ select:not([multiple]) {
   to { stroke-dashoffset: 44; }
 }
 .range-ring-run {
-  animation: range-ring-drain 4s linear forwards;
+  animation: range-ring-drain 2s linear forwards;
+}
+@keyframes snap-ring-countdown {
+  0% { stroke-dashoffset: 0; }
+  100% { stroke-dashoffset: 44; }
+}
+.snap-ring-run {
+  animation: snap-ring-countdown 1.4s linear infinite;
 }
 @keyframes range-undo-drain {
   from { transform: scaleX(1); }
@@ -204,7 +211,7 @@ select:not([multiple]) {
 }
 .range-undo-bar {
   transform-origin: left;
-  animation: range-undo-drain 4s linear forwards;
+  animation: range-undo-drain 2s linear forwards;
 }
 @media (prefers-reduced-motion: reduce) {
   .range-deck-track {
