@@ -60,6 +60,16 @@ describe('Mobile viewport & modal top-cutoff guards', () => {
     expect(checklistSlice).toContain('max-h-[85dvh]')
     expect(checklistSlice).toContain('env(safe-area-inset-top)')
   })
+
+  it('does not retain transform fill-mode (both/forwards) on page-level animation wrappers that trap fixed modals', () => {
+    const css = readFileSync(join(srcRoot, 'index.css'), 'utf8')
+    for (const cls of ['.anim-push', '.anim-lift', '.anim-step', '.anim-step-back', '.anim-stagger-children']) {
+      const idx = css.indexOf(cls)
+      expect(idx).toBeGreaterThan(-1)
+      const block = css.slice(idx, css.indexOf('}', idx) + 1)
+      expect(block).not.toMatch(/\b(both|forwards)\b/)
+    }
+  })
 })
 
 describe('Built-in Drill Lab presets (including USCCA & speed/accuracy drills)', () => {

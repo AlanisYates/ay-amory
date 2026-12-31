@@ -1605,7 +1605,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
         }
       }
 
-      // Initialize magazine quantities from existing rangeGear when editing, or owned quantity for pre-selected weapons
+      // Initialize magazine quantities from existing rangeGear when editing, or 0 for new packs so you intentionally pick what to bring
       const nextMagQty: Record<number, number> = {}
       const savedMagById = new Map((initial?.rangeGear?.magazines ?? []).map(x => [x.magazineId, x.quantity]))
       for (const wid of initial?.weaponIds ?? []) {
@@ -1614,7 +1614,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
           if (initial?.rangeGear) {
             nextMagQty[mag.id] = Math.min(mag.quantity, Math.max(0, savedMagById.get(mag.id) ?? 0))
           } else {
-            nextMagQty[mag.id] = mag.quantity
+            nextMagQty[mag.id] = 0
           }
         }
       }
@@ -1648,7 +1648,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
           setMagQtyById(curr => {
             const next = { ...curr }
             for (const m of wMags) {
-              if (next[m.id] === undefined) next[m.id] = m.quantity
+              if (next[m.id] === undefined) next[m.id] = 0
             }
             return next
           })
@@ -1660,7 +1660,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
   }
   const stepMagQty = (mag: WeaponMagazine, delta: number) => {
     setMagQtyById(prev => {
-      const curr = prev[mag.id] ?? mag.quantity
+      const curr = prev[mag.id] ?? 0
       const next = Math.max(0, Math.min(mag.quantity, curr + delta))
       return { ...prev, [mag.id]: next }
     })
@@ -1739,7 +1739,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
     for (const wid of selectedWeapons) {
       const wMags = gearSummary.magazinesByWeaponId[wid] ?? []
       for (const m of wMags) {
-        const qty = magQtyById[m.id] ?? m.quantity
+        const qty = magQtyById[m.id] ?? 0
         if (qty > 0) {
           magazines.push({
             weaponId: wid,
@@ -2200,7 +2200,7 @@ function RangeDayStartWizard({ onComplete, onCancel, initial = null, staged = fa
                               ) : (
                                 <div className="space-y-1.5">
                                   {wMags.map(m => {
-                                    const qty = magQtyById[m.id] ?? m.quantity
+                                    const qty = magQtyById[m.id] ?? 0
                                     const label = formatMagazineLabel(m)
                                     return (
                                       <div key={m.id} className="flex items-center justify-between gap-3 rounded-lg bg-neutral-50 dark:bg-neutral-800/60 px-3 py-2">
@@ -2923,8 +2923,9 @@ function DayCompleteSheet({ note, startedAt, endedAt, strings, weapons, ammoType
   )
 }
 
-function ConfirmEndModal({ bag, strings, weapons, ammoTypes, rangeGear, onConfirm, onCancel }: {
+function ConfirmEndModal({ bag, gunLoaded = [], strings, weapons, ammoTypes, rangeGear, onConfirm, onCancel }: {
   bag: BagItem[]
+  gunLoaded?: GunLoaded[]
   strings: RangeDayString[]
   weapons: Weapon[]
   ammoTypes: AmmoType[]
@@ -2942,7 +2943,22 @@ function ConfirmEndModal({ bag, strings, weapons, ammoTypes, rangeGear, onConfir
     })
   }
 
-  const leftover = bag.reduce((s, b) => s + b.inBag, 0)
+  const remainingByAmmo = new Map<number, { inBag: number; inGun: number }>()
+  for (const b of bag) {
+    if (b.inBag > 0) {
+      const cur = remainingByAmmo.get(b.ammoTypeId) ?? { inBag: 0, inGun: 0 }
+      cur.inBag += b.inBag
+      remainingByAmmo.set(b.ammoTypeId, cur)
+    }
+  }
+  for (const g of gunLoaded) {
+    if (g.rounds > 0) {
+      const cur = remainingByAmmo.get(g.ammoTypeId) ?? { inBag: 0, inGun: 0 }
+      cur.inGun += g.rounds
+      remainingByAmmo.set(g.ammoTypeId, cur)
+    }
+  }
+  const leftover = [...remainingByAmmo.values()].reduce((s, r) => s + r.inBag + r.inGun, 0)
   const totalAcquired = bag.reduce((s, b) => s + b.acquired, 0)
 
   const firedByWeapon = new Map<number, Map<number, number>>()
@@ -2978,6 +2994,20 @@ function ConfirmEndModal({ bag, strings, weapons, ammoTypes, rangeGear, onConfir
       key: `weapon:${w.id}`,
       label: w.name,
       sub: mountedNames?.length ? `Mounted: ${mountedNames.join(' · ')}` : w.caliber,
+    })
+  }
+  for (const [ammoTypeId, rem] of remainingByAmmo.entries()) {
+    const totalRem = rem.inBag + rem.inGun
+    if (totalRem <= 0) continue
+    const t = ammoTypes.find(a => a.id === ammoTypeId)
+    const parts: string[] = []
+    if (t?.caliber) parts.push(t.caliber)
+    if (rem.inGun > 0) parts.push(`${rem.inGun.toLocaleString()} still loaded`)
+    parts.push('Returning to storage')
+    packUpItems.push({
+      key: `ammo:${ammoTypeId}`,
+      label: `${t?.name ?? `Type #${ammoTypeId}`} · ${totalRem.toLocaleString()} rds`,
+      sub: parts.join(' · '),
     })
   }
   for (const [wid, group] of magsByWeapon.entries()) {
@@ -4799,7 +4829,7 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
   return (
     <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950">
       {showEndModal && (
-        <ConfirmEndModal bag={bag} strings={strings} weapons={weapons} ammoTypes={ammoTypes}
+        <ConfirmEndModal bag={bag} gunLoaded={gunLoaded} strings={strings} weapons={weapons} ammoTypes={ammoTypes}
           rangeGear={session.rangeGear ?? null}
           onConfirm={handleEnd} onCancel={() => setShowEndModal(false)} />
       )}

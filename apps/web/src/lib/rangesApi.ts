@@ -173,8 +173,10 @@ export function getOfflineCachedRanges(): SavedRange[] {
 }
 
 // ── API Client ───────────────────────────────────────────────────────────────
+const TOKEN_KEY = 'ay-armory-token'
+
 function authHeaders(): HeadersInit {
-  const token = localStorage.getItem('token')
+  const token = localStorage.getItem(TOKEN_KEY)
   return token
     ? { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' }
     : { 'Content-Type': 'application/json' }

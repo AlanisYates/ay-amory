@@ -25,6 +25,18 @@ function centsToDollarsInput(cents: number | null | undefined): string {
   return (cents / 100).toFixed(2)
 }
 
+export function formatUsPhone(raw: string): string {
+  let digits = raw.replace(/\D/g, '')
+  if (digits.length === 11 && digits.startsWith('1')) {
+    digits = digits.slice(1)
+  }
+  digits = digits.slice(0, 10)
+  if (digits.length === 0) return ''
+  if (digits.length <= 3) return digits
+  if (digits.length <= 6) return `(${digits.slice(0, 3)}) ${digits.slice(3)}`
+  return `(${digits.slice(0, 3)}) ${digits.slice(3, 6)}-${digits.slice(6)}`
+}
+
 export function RangeFormModal(props: {
   open: boolean
   initialRange: SavedRange | null
@@ -52,7 +64,7 @@ function RangeFormModalInner({
   const [environment, setEnvironment] = useState<RangeEnvironment>(initialRange?.environment ?? 'indoor')
   const [isHome, setIsHome] = useState(initialRange?.isHome ?? false)
   const [address, setAddress] = useState(initialRange?.address ?? '')
-  const [phone, setPhone] = useState(initialRange?.phone ?? '')
+  const [phone, setPhone] = useState(() => formatUsPhone(initialRange?.phone ?? ''))
   const [hours, setHours] = useState(initialRange?.hours ?? '')
   const [bookingUrl, setBookingUrl] = useState(initialRange?.bookingUrl ?? '')
   const [ruleTags, setRuleTags] = useState<string[]>(initialRange?.ruleTags ?? [])
@@ -199,14 +211,15 @@ function RangeFormModalInner({
 
   return (
     <div
-      className="fixed inset-0 z-[75] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop"
-      onClick={onClose}
+      className="fixed inset-0 z-[75] bg-black/60 flex items-end sm:items-center justify-center pt-[max(0.75rem,env(safe-area-inset-top))] px-0 pb-0 sm:p-4 anim-backdrop"
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !saving && !deleting) onClose()
+      }}
       role="dialog"
       aria-modal="true"
     >
       <form
         onSubmit={handleSubmit}
-        onClick={(e) => e.stopPropagation()}
         className="w-full sm:max-w-2xl max-h-[88dvh] rounded-t-2xl sm:rounded-2xl bg-white dark:bg-neutral-900 border-t sm:border border-neutral-200 dark:border-neutral-800 shadow-2xl flex flex-col overflow-hidden anim-sheet"
       >
         {/* Header */}
@@ -302,8 +315,11 @@ function RangeFormModalInner({
                 </label>
                 <input
                   type="tel"
+                  inputMode="tel"
+                  autoComplete="tel"
+                  maxLength={14}
                   value={phone}
-                  onChange={(e) => setPhone(e.target.value)}
+                  onChange={(e) => setPhone(formatUsPhone(e.target.value))}
                   placeholder="(713) 461-5900"
                   className="w-full rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-950 px-3 py-2 text-sm text-neutral-900 dark:text-neutral-100 focus:outline-none focus:ring-2 focus:ring-amber-500/40"
                 />
