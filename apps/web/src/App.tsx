@@ -13523,10 +13523,18 @@ function decodeRoute(hash: string): { tab: string; caliber: string | null; weapo
 }
 
 function AppInner() {
+  const dsParams = typeof window !== 'undefined' ? new URLSearchParams(window.location.search) : null
+  const dsPreview = dsParams?.get('ds-preview') === '1'
+  const dsPageParam = dsPreview ? dsParams?.get('ds-page') : null
+  const initialDsPage: 'dashboard' | 'range-day' | 'range-day-start' | 'range-day-stage' =
+    dsPageParam === 'range-day' || dsPageParam === 'range-day-start' || dsPageParam === 'range-day-stage'
+      ? dsPageParam
+      : 'dashboard'
+
   const [user, setUser] = useState<User | null>(null)
   const [loading, setLoading] = useState(true)
   const [activeSession, setActiveSession] = useState<RangeDaySession | null>(null)
-  const [page, setPage] = useState<'dashboard' | 'range-day' | 'range-day-start' | 'range-day-stage'>('dashboard')
+  const [page, setPage] = useState<'dashboard' | 'range-day' | 'range-day-start' | 'range-day-stage'>(initialDsPage)
   const [stageInitial, setStageInitial] = useState<StageInitial | null>(null)
   const [ammoTypes, setAmmoTypes] = useState<AmmoType[]>([])
   const [theme, setTheme] = useState<'light' | 'dark'>(() => {
@@ -13541,6 +13549,16 @@ function AppInner() {
     document.documentElement.classList.toggle('dark', theme === 'dark')
     try { localStorage.setItem('ay-armory-theme', theme) } catch { /* private mode */ }
   }, [theme])
+
+  useEffect(() => {
+    if (!dsPreview) return
+    const onSetTheme = (e: Event) => {
+      const next = (e as CustomEvent<'dark' | 'light'>).detail
+      if (next === 'dark' || next === 'light') setTheme(next)
+    }
+    window.addEventListener('ds:set-theme', onSetTheme)
+    return () => window.removeEventListener('ds:set-theme', onSetTheme)
+  }, [dsPreview])
 
   // On mount, restore session from localStorage
   useEffect(() => {
@@ -13560,7 +13578,9 @@ function AppInner() {
             const detailRes = await apiFetch(`/ammo/range-days/${active.id}`)
             if (detailRes.ok) setActiveSession(await detailRes.json())
             else setActiveSession(active)
-            setPage('range-day')
+            if (dsPageParam !== 'dashboard') {
+              setPage('range-day')
+            }
           }
         }
         const typesRes = await apiFetch('/ammo/types')
@@ -13568,6 +13588,7 @@ function AppInner() {
       })
       .catch(() => localStorage.removeItem(TOKEN_KEY))
       .finally(() => setLoading(false))
+  // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const handleLogin = (u: User, token: string) => {
