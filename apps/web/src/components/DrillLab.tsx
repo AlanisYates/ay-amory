@@ -57,7 +57,16 @@ function modeLabel(mode: DrillMode): string {
 }
 
 export default function DrillLab() {
-  const [dark, setDark] = useState(true)
+  const [dark, setDark] = useState(() => {
+    try {
+      const saved = localStorage.getItem('ay-armory-theme')
+      if (saved === 'light') return false
+      if (saved === 'dark') return true
+    } catch {
+      // ignore
+    }
+    return true
+  })
   const [customDrills, setCustomDrills] = useState<DrillDefinition[]>(() =>
     loadFromStorage<DrillDefinition[]>(CUSTOM_DRILLS_KEY, []),
   )
