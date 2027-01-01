@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
 import {
-  documentCategoryBadgeClass,
   documentCategoryLabel,
   formatFileSize,
   type DocumentItem,
@@ -114,30 +113,30 @@ export function RangeDayPaperworkSheet({
     const expired = isExpired(doc.expiresAt)
     const soon = !expired && isExpiringSoon(doc.expiresAt)
     return (
-      <div key={doc.id} className="flex items-center gap-3 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2.5">
+      <div key={doc.id} className="flex items-center gap-3 rounded-xl border border-[var(--border)] bg-[var(--well)] px-3 py-2.5">
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2 flex-wrap">
-            <p className="text-sm font-medium text-neutral-900 dark:text-neutral-100 truncate">{doc.title}</p>
-            <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${documentCategoryBadgeClass(doc.category)}`}>{documentCategoryLabel(doc.category)}</span>
+            <p className="text-sm font-medium text-[var(--fg)] truncate">{doc.title}</p>
+            <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]">{documentCategoryLabel(doc.category)}</span>
             {doc.expiresAt && (
-              <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${expired ? 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' : soon ? 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300' : 'bg-neutral-100 text-neutral-600 dark:bg-neutral-800 dark:text-neutral-300'}`}>
+              <span className={`font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full ${expired ? 'bg-[var(--danger-soft)] text-[var(--danger)]' : soon ? 'bg-[var(--warn-soft)] text-[var(--warn)]' : 'bg-[var(--card)] text-[var(--muted)]'}`}>
                 {expired ? `Expired ${fmtDate(doc.expiresAt)}` : `Expires ${fmtDate(doc.expiresAt)}`}
               </span>
             )}
             {cacheable && (
-              <span className={`text-[10px] font-medium px-1.5 py-0.5 rounded-full ${cached ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-neutral-100 text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400'}`}>
+              <span className={`font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full ${cached ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--card)] text-[var(--subtle)]'}`}>
                 {cached ? 'Cached offline' : 'Not cached'}
               </span>
             )}
           </div>
-          <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5 truncate">
+          <p className="font-mono text-[11px] text-[var(--muted)] mt-0.5 truncate">
             {meta ? `${meta} · ` : ''}{doc.originalFilename} · {formatFileSize(doc.sizeBytes)}
           </p>
         </div>
         <button
           type="button"
           onClick={() => setViewerDoc(doc)}
-          className="px-2.5 py-1.5 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-700 dark:text-neutral-200 cursor-pointer shrink-0"
+          className="px-2.5 py-1.5 text-xs font-medium rounded-lg border border-[var(--border)] bg-[var(--card)] hover:bg-[var(--bg)] text-[var(--fg)] cursor-pointer shrink-0 transition-colors"
         >
           {doc.mimeType === 'application/pdf' || doc.originalFilename.toLowerCase().endsWith('.pdf') ? 'Open PDF' : 'View'}
         </button>
@@ -147,24 +146,24 @@ export function RangeDayPaperworkSheet({
 
   return (
     <div className="fixed inset-0 z-[70] bg-black/60 flex items-end sm:items-center justify-center p-0 sm:p-4 anim-backdrop" onClick={onClose} role="dialog" aria-modal="true">
-      <div className="bg-white dark:bg-neutral-900 rounded-t-2xl sm:rounded-xl border-t sm:border border-neutral-200 dark:border-neutral-700 shadow-2xl w-full sm:max-w-3xl max-h-[88dvh] overflow-hidden flex flex-col anim-sheet" onClick={(e) => e.stopPropagation()}>
-        <div className="px-5 py-4 border-b border-neutral-200 dark:border-neutral-800 flex items-start justify-between gap-3">
+      <div className="bg-[var(--card)] text-[var(--fg)] rounded-t-2xl sm:rounded-2xl border-t sm:border border-[var(--border)] shadow-2xl w-full sm:max-w-3xl max-h-[88dvh] overflow-hidden flex flex-col anim-sheet" onClick={(e) => e.stopPropagation()}>
+        <div className="px-5 py-4 border-b border-[var(--border)] flex items-start justify-between gap-3">
           <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h3 className="text-base font-semibold text-neutral-900 dark:text-neutral-100">Range Day Paperwork</h3>
-              <span className={`text-[10px] font-semibold px-2 py-0.5 rounded-full ${allCached ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300'}`}>
+              <h3 className="text-base font-bold text-[var(--fg)]">Range Day Paperwork</h3>
+              <span className={`font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full ${allCached ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--warn-soft)] text-[var(--warn)]'}`}>
                 {allCached ? 'Offline Ready' : cacheableDocs.length > 0 ? `Offline ${cachedCount}/${cacheableDocs.length}` : 'No cacheable docs'}
               </span>
             </div>
-            <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-1">Quick-show stamps, trust PDFs, and permits without leaving the range day.</p>
+            <p className="text-xs text-[var(--muted)] mt-1">Quick-show stamps, trust PDFs, and permits without leaving the range day.</p>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {cacheableDocs.length > 0 && !allCached && (
-              <button type="button" onClick={() => void onCacheNow()} disabled={caching} className="px-3 py-1.5 text-xs font-medium rounded-lg border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 disabled:opacity-50 cursor-pointer">
+              <button type="button" onClick={() => void onCacheNow()} disabled={caching} className="px-3 py-1.5 text-xs font-semibold rounded-lg border border-[var(--border)] bg-[var(--well)] text-[var(--fg)] hover:opacity-85 disabled:opacity-50 cursor-pointer">
                 {caching ? 'Caching…' : 'Cache Offline'}
               </button>
             )}
-            <button type="button" onClick={onClose} className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-neutral-100 dark:hover:bg-neutral-800 text-neutral-500 dark:text-neutral-400 cursor-pointer">Close</button>
+            <button type="button" onClick={onClose} className="px-2.5 py-1.5 text-xs rounded-lg hover:bg-[var(--well)] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer">Close</button>
           </div>
         </div>
 
@@ -172,25 +171,23 @@ export function RangeDayPaperworkSheet({
           {activeRange && activeRange.hasMembership && (
             <section>
               <div className="flex items-center justify-between gap-2 mb-3">
-                <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
-                  Range Membership Pass
-                </p>
-                <span className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300">
+                <p className="recon-micro">Range Membership Pass</p>
+                <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)]">
                   Offline Ready
                 </span>
               </div>
-              <div className="rounded-xl border border-emerald-200 dark:border-emerald-800/60 bg-emerald-50/40 dark:bg-emerald-950/15 p-4 space-y-3">
+              <div className="rounded-xl border border-[var(--accent)]/35 bg-[var(--well)] p-4 space-y-3">
                 <div className="flex items-start justify-between gap-3 flex-wrap">
                   <div className="min-w-0">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">{activeRange.name}</p>
+                      <p className="text-sm font-semibold text-[var(--fg)]">{activeRange.name}</p>
                       {activeRange.membershipTier && (
-                        <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                        <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]">
                           {activeRange.membershipTier}
                         </span>
                       )}
                     </div>
-                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">
+                    <p className="font-mono text-[11px] text-[var(--muted)] mt-0.5">
                       {activeRange.memberId ? `ID: ${activeRange.memberId}` : 'Membership pass'}
                       {activeRange.renewalDate ? ` · Renews ${formatShortUtcDate(activeRange.renewalDate)}` : ''}
                     </p>
@@ -198,7 +195,7 @@ export function RangeDayPaperworkSheet({
                   <button
                     type="button"
                     onClick={() => setScanOpen(true)}
-                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 cursor-pointer shrink-0"
+                    className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 cursor-pointer shrink-0"
                   >
                     Scan Boost Fullscreen
                   </button>
@@ -216,42 +213,42 @@ export function RangeDayPaperworkSheet({
 
           <section>
             <div className="flex items-center justify-between gap-2 mb-3">
-              <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Packed NFA Items</p>
-              <span className="text-[11px] text-neutral-400 dark:text-neutral-500">{nfaItems.length}</span>
+              <p className="recon-micro">Packed NFA Items</p>
+              <span className="font-mono text-[11px] text-[var(--subtle)] tabular-nums">{nfaItems.length}</span>
             </div>
             {nfaItems.length === 0 ? (
-              <p className="text-sm text-neutral-500 dark:text-neutral-400">No packed NFA items.</p>
+              <p className="text-sm text-[var(--muted)]">No packed NFA items.</p>
             ) : (
               <div className="space-y-3">
                 {nfaItems.map((item) => (
-                  <div key={`${item.kind}-${item.id}`} className="rounded-xl border border-amber-200 dark:border-amber-800/60 bg-amber-50/40 dark:bg-amber-950/10 p-4">
+                  <div key={`${item.kind}-${item.id}`} className="rounded-xl border border-[var(--border)] bg-[var(--well)] p-4">
                     <div className="flex items-start justify-between gap-3 flex-wrap">
                       <div className="min-w-0">
                         <div className="flex items-center gap-2 flex-wrap">
-                          <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100">{item.name}</p>
-                          <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-300">
+                          <p className="text-sm font-semibold text-[var(--fg)]">{item.name}</p>
+                          <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--card)] border border-[var(--border)] text-[var(--muted)]">
                             {nfaTypeLabel(item.nfaType)} · {nfaFormLabel(item.nfaFormType)}
                           </span>
-                          <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${item.nfaStatus === 'approved' ? 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' : 'bg-neutral-100 text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300'}`}>
+                          <span className={`font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full ${item.nfaStatus === 'approved' ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--card)] text-[var(--muted)]'}`}>
                             {nfaStatusLabel(item.nfaStatus)}
                           </span>
                         </div>
-                        {item.subtitle && <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5">{item.subtitle}</p>}
+                        {item.subtitle && <p className="text-[11px] text-[var(--muted)] mt-0.5">{item.subtitle}</p>}
                       </div>
                       {item.stampDoc && (
-                        <button type="button" onClick={() => setViewerDoc(item.stampDoc)} className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 cursor-pointer shrink-0">
+                        <button type="button" onClick={() => setViewerDoc(item.stampDoc)} className="px-3 py-1.5 text-xs font-semibold rounded-lg bg-[var(--fg)] text-[var(--bg)] hover:opacity-90 cursor-pointer shrink-0">
                           Open Stamp PDF
                         </button>
                       )}
                     </div>
                     <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-x-4 gap-y-2 text-xs">
-                      <div><p className="text-neutral-400 dark:text-neutral-500">Serial #</p><p className="text-neutral-800 dark:text-neutral-100 font-mono mt-0.5">{item.serialNumber || '—'}</p></div>
-                      <div><p className="text-neutral-400 dark:text-neutral-500">Control #</p><p className="text-neutral-800 dark:text-neutral-100 font-mono mt-0.5 break-all">{item.nfaControlNumber || '—'}</p></div>
-                      <div><p className="text-neutral-400 dark:text-neutral-500">Registered to</p><p className="text-neutral-800 dark:text-neutral-100 mt-0.5">{item.nfaTrustName || (item.nfaRegistrationType === 'individual' ? 'Individual' : item.nfaRegistrationType === 'trust' ? 'Trust' : '—')}</p></div>
-                      <div><p className="text-neutral-400 dark:text-neutral-500">Approval date</p><p className="text-neutral-800 dark:text-neutral-100 mt-0.5">{fmtDate(item.nfaApprovedAt)}</p></div>
+                      <div><p className="recon-micro">Serial #</p><p className="text-[var(--fg)] font-mono mt-0.5">{item.serialNumber || '—'}</p></div>
+                      <div><p className="recon-micro">Control #</p><p className="text-[var(--fg)] font-mono mt-0.5 break-all">{item.nfaControlNumber || '—'}</p></div>
+                      <div><p className="recon-micro">Registered to</p><p className="text-[var(--fg)] mt-0.5">{item.nfaTrustName || (item.nfaRegistrationType === 'individual' ? 'Individual' : item.nfaRegistrationType === 'trust' ? 'Trust' : '—')}</p></div>
+                      <div><p className="recon-micro">Approval date</p><p className="text-[var(--fg)] font-mono mt-0.5">{fmtDate(item.nfaApprovedAt)}</p></div>
                     </div>
                     {!item.stampDoc && (
-                      <p className="mt-3 text-[11px] text-amber-700 dark:text-amber-400">No linked tax stamp PDF found for this item.</p>
+                      <p className="mt-3 text-[11px] text-[var(--warn)]">No linked tax stamp PDF found for this item.</p>
                     )}
                   </div>
                 ))}
@@ -261,11 +258,11 @@ export function RangeDayPaperworkSheet({
 
           <section>
             <div className="flex items-center justify-between gap-2 mb-3">
-              <p className="text-xs font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Trusts &amp; Range Wallet Docs</p>
-              <span className="text-[11px] text-neutral-400 dark:text-neutral-500">{trustDocs.length + walletDocs.length}</span>
+              <p className="recon-micro">Trusts &amp; Range Wallet Docs</p>
+              <span className="font-mono text-[11px] text-[var(--subtle)] tabular-nums">{trustDocs.length + walletDocs.length}</span>
             </div>
             {trustDocs.length === 0 && walletDocs.length === 0 ? (
-              <p className="text-sm text-neutral-500 dark:text-neutral-400">No trust PDFs or range-wallet docs for this range day.</p>
+              <p className="text-sm text-[var(--muted)]">No trust PDFs or range-wallet docs for this range day.</p>
             ) : (
               <div className="space-y-2">
                 {trustDocs.map((doc) => renderDocRow(doc, 'Linked trust'))}

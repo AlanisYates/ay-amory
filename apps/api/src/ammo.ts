@@ -710,6 +710,30 @@ ammo.delete('/range-days/:id/strings/:stringId', async (c) => {
   return c.json({ bag, gunLoaded, strings })
 })
 
+ammo.patch('/range-days/:id/strings/:stringId', async (c) => {
+  const userId = getUserId(c)
+  const id = Number(c.req.param('id'))
+  const stringId = Number(c.req.param('stringId'))
+  const session = await ammoRepository.getRangeDaySession(id, userId)
+  if (!session) return c.json({ error: 'Not found' }, 404)
+  if (session.endedAt != null) return c.json({ error: 'Session already ended' }, 409)
+  if (session.startedAt == null) return c.json({ error: 'Range day has not started yet' }, 409)
+
+  const body = await c.req.json().catch(() => null)
+  if (!body || typeof body !== 'object' || (!('note' in body))) {
+    return c.json({ error: 'note is required' }, 400)
+  }
+  const rawNote = (body as { note?: unknown }).note
+  if (rawNote !== null && typeof rawNote !== 'string') {
+    return c.json({ error: 'note must be a string or null' }, 400)
+  }
+  const normalized = rawNote == null ? null : rawNote.trim().slice(0, 120) || null
+  const updated = await ammoRepository.updateRangeDayStringNote(stringId, id, userId, normalized)
+  if (!updated) return c.json({ error: 'String not found' }, 404)
+  const strings = await ammoRepository.listRangeDayStrings(id)
+  return c.json({ string: updated, strings })
+})
+
 // POST /ammo/range-days/:id/end  — end session
 ammo.post('/range-days/:id/end', async (c) => {
   const userId = getUserId(c)

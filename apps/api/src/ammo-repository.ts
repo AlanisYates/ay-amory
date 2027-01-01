@@ -884,4 +884,29 @@ export const ammoRepository = {
       await tx.delete(rangeDayStrings).where(eq(rangeDayStrings.id, id))
     })
   },
+
+  async updateRangeDayStringNote(id: number, sessionId: number, userId: number, note: string | null): Promise<RangeDayString | null> {
+    const [str] = await db
+      .select({ id: rangeDayStrings.id, transactionId: rangeDayStrings.transactionId })
+      .from(rangeDayStrings)
+      .innerJoin(ammoTransactions, eq(rangeDayStrings.transactionId, ammoTransactions.id))
+      .where(and(
+        eq(rangeDayStrings.id, id),
+        eq(rangeDayStrings.sessionId, sessionId),
+        eq(ammoTransactions.userId, userId),
+      ))
+    if (!str) return null
+    return db.transaction(async (tx) => {
+      await tx
+        .update(ammoTransactions)
+        .set({ note })
+        .where(eq(ammoTransactions.id, str.transactionId))
+      const [updated] = await tx
+        .update(rangeDayStrings)
+        .set({ note })
+        .where(eq(rangeDayStrings.id, id))
+        .returning()
+      return updated ?? null
+    })
+  },
 }

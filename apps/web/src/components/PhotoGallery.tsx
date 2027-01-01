@@ -595,11 +595,11 @@ export function PhotoGallery({
       }).length
 
     return (
-      <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3.5 py-3">
+      <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] px-3.5 py-3">
         {fileInput}
         <div className="flex items-center justify-between gap-2 flex-wrap mb-2.5">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-semibold uppercase tracking-wide text-neutral-500 dark:text-neutral-400">
+            <span className="recon-micro">
               {title ?? `Session Targets${!targetMode && photos.length > 0 ? ` (${photos.length})` : ''}`}
             </span>
             {targetMode && (
@@ -614,10 +614,10 @@ export function PhotoGallery({
                       role="tab"
                       aria-selected={isActive}
                       onClick={() => onSelectTarget?.(num)}
-                      className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer ${
+                      className={`font-mono text-[10.5px] font-semibold px-2.5 py-0.5 rounded-full border transition-colors cursor-pointer tabular-nums ${
                         isActive
-                          ? 'bg-neutral-900 text-white border-neutral-900 dark:bg-white dark:text-neutral-900 dark:border-white'
-                          : 'bg-neutral-100 text-neutral-600 border-neutral-200 hover:bg-neutral-200/70 dark:bg-neutral-800 dark:text-neutral-300 dark:border-neutral-700 dark:hover:bg-neutral-700'
+                          ? 'bg-[var(--fg)] text-[var(--bg)] border-[var(--fg)]'
+                          : 'bg-[var(--well)] text-[var(--muted)] border-[var(--border)] hover:text-[var(--fg)]'
                       }`}
                     >
                       Target {num}{count > 0 ? ` (${count})` : ''}
@@ -634,10 +634,10 @@ export function PhotoGallery({
                 disabled={snappingBaseline || uploading}
                 aria-busy={snappingBaseline}
                 onClick={onNewTargetBaseline}
-                className={`inline-flex items-center gap-1.5 text-xs font-semibold px-2.5 py-1 rounded-lg border cursor-pointer disabled:opacity-75 transition-colors ${
+                className={`inline-flex items-center gap-1.5 font-mono text-[10.5px] font-semibold px-2.5 py-1 rounded-full border cursor-pointer disabled:opacity-75 transition-colors ${
                   snappingBaseline
-                    ? 'border-amber-500/50 bg-amber-500/15 text-amber-800 dark:text-amber-200'
-                    : 'border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300'
+                    ? 'border-[var(--warn)]/45 bg-[var(--warn-soft)] text-[var(--warn)]'
+                    : 'border-[var(--border)] bg-[var(--well)] hover:bg-[var(--card)] text-[var(--fg)]'
                 }`}
                 title="Hang a fresh target or tape over holes, snap its baseline photo, and switch active target"
               >
@@ -661,20 +661,20 @@ export function PhotoGallery({
               key={p.id}
               type="button"
               onClick={() => setLightboxIndex(idx)}
-              className={`relative w-16 h-16 rounded-lg overflow-hidden border bg-neutral-100 dark:bg-neutral-800 shrink-0 cursor-pointer hover:opacity-90 transition-opacity ${
+              className={`relative w-16 h-16 rounded-xl overflow-hidden border bg-[var(--well)] shrink-0 cursor-pointer hover:opacity-90 transition-opacity ${
                 parsed.isBaseline
-                  ? 'border-blue-500/70 ring-1 ring-blue-500/30'
-                  : 'border-neutral-200 dark:border-neutral-700'
+                  ? 'border-[var(--accent)] ring-1 ring-[var(--accent)]/35'
+                  : 'border-[var(--border)]'
               }`}
               title={p.caption || 'View target photo'}
             >
               <AuthImage photoId={p.id} variant="thumb" alt={p.caption || 'Target photo'} className="w-full h-full object-cover" />
               {parsed.isBaseline ? (
-                <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-blue-600 text-white text-[8px] font-bold leading-none uppercase">
+                <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-[var(--accent)] text-[var(--accent-fg)] font-mono text-[8px] font-bold leading-none uppercase">
                   Base
                 </span>
               ) : parsed.targetNum != null ? (
-                <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 text-white text-[8px] font-bold leading-none">
+                <span className="absolute top-1 left-1 px-1 py-0.5 rounded bg-black/75 text-white font-mono text-[8px] font-bold leading-none">
                   T{parsed.targetNum}
                 </span>
               ) : null}
@@ -689,16 +689,16 @@ export function PhotoGallery({
             type="button"
             disabled={uploading}
             onClick={() => inputRef.current?.click()}
-            className="w-16 h-16 rounded-lg border border-dashed border-neutral-300 dark:border-neutral-600 bg-neutral-50 dark:bg-neutral-800/60 hover:border-neutral-400 dark:hover:border-neutral-500 text-neutral-500 dark:text-neutral-400 flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
+            className="w-16 h-16 rounded-xl border border-dashed border-[var(--border)] bg-[var(--well)] hover:border-[var(--muted)] text-[var(--muted)] hover:text-[var(--fg)] flex flex-col items-center justify-center gap-0.5 shrink-0 cursor-pointer disabled:opacity-50 transition-colors"
             title={targetMode ? `Add photo to Target ${currentTarget}` : 'Add target photo'}
           >
             <CameraIcon className="w-4 h-4" />
-            <span className="text-[10px] font-medium">
+            <span className="font-mono text-[9.5px] font-semibold">
               {uploading ? '…' : targetMode ? `Add T${currentTarget}` : 'Add'}
             </span>
           </button>
         </div>
-        {error && <p className="text-xs text-red-500 mt-1.5">{error}</p>}
+        {error && <p className="text-xs text-[var(--danger)] mt-1.5">{error}</p>}
         {lightbox}
       </div>
     )
