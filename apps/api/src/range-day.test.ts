@@ -353,6 +353,15 @@ vi.mock('./ammo-repository', async (importOriginal) => {
       _transactions.splice(_transactions.findIndex(t => t.id === str.transactionId), 1)
       _rangeDayStrings.splice(idx, 1)
     }),
+
+    updateRangeDayStringNote: vi.fn(async (id: number, sessionId: number, _userId: number, note: string | null) => {
+      const str = _rangeDayStrings.find(s => s.id === id && s.sessionId === sessionId)
+      if (!str) return null
+      str.note = note
+      const tx = _transactions.find(t => t.id === str.transactionId)
+      if (tx) tx.note = note
+      return { ...str }
+    }),
   },
 }
 })
@@ -1018,6 +1027,44 @@ describe('Live Shooting (Load / Shoot / Return)', () => {
     const gl = detail.gunLoaded.find((g: { weaponId: number; ammoTypeId: number }) => g.weaponId === 1 && g.ammoTypeId === typeId)
     expect(gl?.rounds ?? 0).toBe(50)
     expect(detail.strings).toHaveLength(0)
+  })
+
+  it('updates and clears a shooting string drill note via PATCH', async () => {
+    const headers = await authHeader()
+    const typeId = await createType(headers)
+    const session = await startSessionWith(headers, typeId, 100)
+    await app.request(`/ammo/range-days/${session.id}/load`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ weaponId: 1, ammoTypeId: typeId, rounds: 30 }),
+    })
+    const shootRes = await app.request(`/ammo/range-days/${session.id}/shoot`, {
+      method: 'POST', headers,
+      body: JSON.stringify({ weaponId: 1, ammoTypeId: typeId, rounds: 15 }),
+    })
+    const { string: created } = await shootRes.json()
+
+    const patchRes = await app.request(`/ammo/range-days/${session.id}/strings/${created.id}`, {
+      method: 'PATCH', headers,
+      body: JSON.stringify({ note: '  Doubles  ' }),
+    })
+    expect(patchRes.status).toBe(200)
+    const patched = await patchRes.json()
+    expect(patched.string.note).toBe('Doubles')
+    expect(patched.strings[0].note).toBe('Doubles')
+
+    const clearRes = await app.request(`/ammo/range-days/${session.id}/strings/${created.id}`, {
+      method: 'PATCH', headers,
+      body: JSON.stringify({ note: '' }),
+    })
+    expect(clearRes.status).toBe(200)
+    const cleared = await clearRes.json()
+    expect(cleared.string.note).toBeNull()
+
+    const missingRes = await app.request(`/ammo/range-days/${session.id}/strings/99999`, {
+      method: 'PATCH', headers,
+      body: JSON.stringify({ note: 'Bill Drill' }),
+    })
+    expect(missingRes.status).toBe(404)
   })
 
   it('returns leftover loaded ammo to storage at end of day', async () => {
