@@ -401,7 +401,7 @@ function getAccessoryCategoryMeta(category: string) {
 
 type ViewMode = 'card' | 'list'
 
-const FILTER_SELECT_CLASS = 'px-2.5 py-1.5 text-xs rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-200 focus:outline-none focus:ring-2 focus:ring-neutral-300 dark:focus:ring-neutral-600 cursor-pointer'
+const FILTER_SELECT_CLASS = 'px-2.5 py-1.5 text-xs rounded-lg border border-[var(--border)] bg-[var(--well)] text-[var(--fg)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)] cursor-pointer'
 
 function usePersistedView(storageKey: string, fallback: ViewMode = 'card'): [ViewMode, (view: ViewMode) => void] {
   const [view, setViewState] = useState<ViewMode>(() => {
@@ -452,7 +452,7 @@ function ViewToggle({ value, onChange }: { value: ViewMode; onChange: (view: Vie
     { value: 'list', label: 'List' },
   ]
   return (
-    <div className="inline-flex shrink-0 items-center rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 p-0.5" role="group" aria-label="View mode">
+    <div className="inline-flex shrink-0 items-center rounded-full border border-[var(--border)] bg-[var(--well)] p-0.5 gap-0.5" role="group" aria-label="View mode">
       {options.map(option => {
         const active = value === option.value
         return (
@@ -461,9 +461,9 @@ function ViewToggle({ value, onChange }: { value: ViewMode; onChange: (view: Vie
             type="button"
             aria-pressed={active}
             onClick={() => onChange(option.value)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 text-xs font-medium rounded-md cursor-pointer transition-colors ${active ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'}`}
+            className={`inline-flex items-center gap-1.5 px-3 py-1 font-mono text-[10.5px] font-semibold uppercase tracking-[0.04em] rounded-full cursor-pointer transition-colors ${active ? 'bg-[var(--card)] text-[var(--fg)]' : 'text-[var(--muted)] hover:text-[var(--fg)]'}`}
           >
-            {option.value === 'card' ? <GridViewIcon /> : <ListViewIcon />}
+            {option.value === 'card' ? <GridViewIcon className="w-3 h-3" /> : <ListViewIcon className="w-3 h-3" />}
             {option.label}
           </button>
         )
@@ -8606,41 +8606,68 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
     setWeaponMaint('all')
   }
 
-  const weaponMaintStatus = (w: Weapon): { label: string; cls: string } => {
+  const weaponMaintStatus = (w: Weapon): { label: string; tone: 'danger' | 'warn' | 'ok' | 'well' } => {
     if (totalsLoading || maintenanceLoading) {
-      return { label: '…', cls: 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400' }
+      return { label: '…', tone: 'well' }
     }
     const evals = evalWeaponSchedules(w, totals[w.id] ?? 0, maintenance[w.id])
     if (evals.length === 0) {
-      return { label: 'No schedule', cls: 'bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400' }
+      return { label: 'NO SCHED', tone: 'well' }
     }
     if (evals.some(e => e.overdueRounds || e.overdueDays)) {
-      return { label: 'Overdue', cls: 'bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300' }
+      return { label: 'OVERDUE', tone: 'danger' }
     }
     if (evals.some(e => e.isDue)) {
-      return { label: 'Due', cls: 'bg-amber-100 text-amber-700 dark:bg-amber-900/40 dark:text-amber-300' }
+      return { label: 'DUE SOON', tone: 'warn' }
     }
-    return { label: 'OK', cls: 'bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300' }
+    return { label: 'CLEAN', tone: 'ok' }
+  }
+
+  const totalMaintDue = useMemo(
+    () => (totalsLoading || maintenanceLoading ? 0 : countWeaponsMaintenanceDue(weapons, totals, maintenance)),
+    [weapons, totals, maintenance, totalsLoading, maintenanceLoading],
+  )
+
+  const statusTagStyle = (tone: 'danger' | 'warn' | 'ok' | 'well') => {
+    if (tone === 'danger') return 'bg-[var(--danger-soft)] text-[var(--danger)]'
+    if (tone === 'warn') return 'bg-[var(--warn-soft)] text-[var(--warn)]'
+    if (tone === 'ok') return 'bg-[var(--accent-soft)] text-[var(--accent)]'
+    return 'bg-[var(--well)] text-[var(--muted)]'
   }
 
   return (
     <div className="anim-stagger-children">
-      <div className="flex items-center justify-between mb-4">
-        <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Your Weapons</h3>
-        <button onClick={() => setWeaponModal({ mode: 'create' })}
-          className="text-sm font-medium px-3 py-1.5 bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 rounded-lg cursor-pointer hover:opacity-85 transition-opacity">
+      <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
+        <div>
+          <p className="recon-micro mb-1">02 // REGISTRY</p>
+          <div className="flex items-center gap-2.5">
+            <h2 className="text-2xl font-bold tracking-tight text-[var(--fg)]">Firearms</h2>
+            {totalMaintDue > 0 && (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--danger-soft)] text-[var(--danger)] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.04em] tabular-nums">
+                <span className="w-1.5 h-1.5 rounded-full bg-current" />
+                {totalMaintDue} DUE
+              </span>
+            )}
+          </div>
+        </div>
+        <button
+          onClick={() => setWeaponModal({ mode: 'create' })}
+          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] px-4 py-2 font-mono text-[11px] font-bold uppercase tracking-[0.04em] cursor-pointer hover:opacity-90 active:scale-[0.98] transition"
+        >
           + New Weapon
         </button>
       </div>
 
       {weapons.length === 0 ? (
-        <p className="text-sm text-neutral-500 dark:text-neutral-400">No weapons yet.</p>
+        <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] p-10 text-center">
+          <p className="text-sm text-[var(--muted)]">No weapons yet.</p>
+        </div>
       ) : (
         <>
-          <div className="mb-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-3 shadow-sm">
+          <div className="mb-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
               <div className="relative min-w-0 flex-1">
-                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-neutral-400 dark:text-neutral-500">
+                <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[var(--subtle)]">
                   <SearchIcon />
                 </span>
                 <input
@@ -8648,7 +8675,7 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                   value={weaponSearch}
                   onChange={e => setWeaponSearch(e.target.value)}
                   placeholder="Search name, brand, caliber, serial, notes"
-                  className="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 py-2 pl-9 pr-3 text-sm text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-neutral-300 dark:focus:ring-neutral-600"
+                  className="w-full rounded-lg border border-[var(--border)] bg-[var(--well)] py-2 pl-9 pr-3 text-sm text-[var(--fg)] placeholder:text-[var(--subtle)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
                 />
               </div>
               <ViewToggle value={weaponView} onChange={setWeaponView} />
@@ -8681,15 +8708,15 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
           </div>
 
           {filteredWeapons.length === 0 ? (
-            <div className="rounded-xl border border-dashed border-neutral-300 dark:border-neutral-600 p-10 text-center">
-              <p className="mb-4 text-sm text-neutral-500 dark:text-neutral-400">No weapons match your filters.</p>
-              <button onClick={clearWeaponFilters} className="text-sm px-4 py-2 rounded-lg bg-black text-white hover:opacity-80 transition-opacity cursor-pointer">
+            <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] p-10 text-center">
+              <p className="mb-4 text-sm text-[var(--muted)]">No weapons match your filters.</p>
+              <button onClick={clearWeaponFilters} className="rounded-full px-4 py-2 font-mono text-[11px] font-bold uppercase tracking-[0.04em] bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 transition cursor-pointer">
                 Clear filters
               </button>
             </div>
           ) : weaponView === 'list' ? (
-            <div className="overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm">
-              <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
+            <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+              <div className="divide-y divide-[var(--border)]">
                 {filteredWeapons.map(w => {
                   const total = totals[w.id] ?? 0
                   const wMags = gearSummary.magazinesByWeaponId[w.id] ?? []
@@ -8706,41 +8733,31 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                         if (e.target !== e.currentTarget) return
                         if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onWeaponClick(w.id) }
                       }}
-                      className="flex flex-col gap-2.5 px-4 py-3 cursor-pointer transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/60 focus:outline-none focus-visible:bg-neutral-50 dark:focus-visible:bg-neutral-800/60"
+                      className="flex flex-col gap-2 px-4 py-3.5 cursor-pointer transition-colors hover:bg-[var(--well)]/60 focus:outline-none focus-visible:bg-[var(--well)]/60"
                     >
                       <div className="flex items-start justify-between gap-3">
                         <div className="min-w-0 flex-1">
-                          <p className="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">{w.name}</p>
-                          <p className="mt-0.5 truncate text-xs text-neutral-400 dark:text-neutral-500">
-                            {w.brand && <span className="font-medium text-neutral-500 dark:text-neutral-400">{w.brand} · </span>}
-                            <span className="capitalize">{w.type}</span> · {w.caliber}
+                          <div className="flex items-center gap-2 flex-wrap">
+                            <p className="truncate text-sm font-bold text-[var(--fg)]">{w.name}</p>
+                            <span className="recon-micro shrink-0">{w.caliber}</span>
+                          </div>
+                          <p className="mt-0.5 truncate font-mono text-[11px] text-[var(--muted)] tabular-nums">
+                            {totalsLoading && totals[w.id] === undefined ? '—' : total.toLocaleString()} RDS
+                            {totalMags > 0 ? ` · ${totalMags} ${totalMags === 1 ? 'MAG' : 'MAGS'}` : ''}
+                            {w.brand ? ` · ${w.brand}` : ''}
+                            {mountedAccs.length > 0 ? ` · ${mountedAccs[0].name}${mountedAccs.length > 1 ? ` +${mountedAccs.length - 1}` : ''}` : ''}
                           </p>
                         </div>
-                        <span className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${status.cls}`}>{status.label}</span>
-                      </div>
-                      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                        <span className="text-xs text-neutral-600 dark:text-neutral-300 tabular-nums">
-                          <span className="font-semibold text-neutral-900 dark:text-neutral-100">
-                            {totalsLoading && totals[w.id] === undefined ? '—' : total.toLocaleString()}
-                          </span>{' '}rounds fired
+                        <span className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.03em] ${statusTagStyle(status.tone)}`}>
+                          {status.tone !== 'well' && <span className="w-1.5 h-1.5 rounded-full bg-current" />}
+                          {status.label}
                         </span>
-                        {totalMags > 0 && (
-                          <span className="inline-flex items-center rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:text-neutral-300 tabular-nums">
-                            {totalMags} {totalMags === 1 ? 'mag' : 'mags'}
-                          </span>
-                        )}
-                        {mountedAccs.length > 0 && (
-                          <span className="inline-flex max-w-[220px] items-center truncate rounded-full bg-neutral-100 dark:bg-neutral-800 px-2 py-0.5 text-[11px] font-medium text-neutral-700 dark:text-neutral-300">
-                            {getAccessoryCategoryMeta(mountedAccs[0].category).label} · {mountedAccs[0].name}
-                            {mountedAccs.length > 1 ? ` +${mountedAccs.length - 1}` : ''}
-                          </span>
-                        )}
-                        <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto" onClick={e => e.stopPropagation()}>
-                          <button onClick={() => onWeaponClick(w.id)} className="text-[11px] px-2 py-1 border border-neutral-300 dark:border-neutral-600 rounded-md cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">Details</button>
-                          <button onClick={() => setMaintWeapon(w)} className="text-[11px] px-2 py-1 bg-blue-600 text-white rounded-md cursor-pointer hover:bg-blue-700">Maintenance</button>
-                          <button onClick={() => setWeaponModal({ mode: 'edit', weapon: w })} className="text-[11px] px-2 py-1 border border-neutral-300 dark:border-neutral-600 rounded-md cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800">Edit</button>
-                          <button onClick={() => deleteWeapon(w.id)} className="text-[11px] px-2 py-1 border border-red-200 dark:border-red-900/60 text-red-600 dark:text-red-400 rounded-md cursor-pointer hover:bg-red-50 dark:hover:bg-red-950/30">Delete</button>
-                        </div>
+                      </div>
+                      <div className="flex flex-wrap items-center gap-1.5 sm:justify-end" onClick={e => e.stopPropagation()}>
+                        <button onClick={() => setMaintWeapon(w)} className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.03em] px-2.5 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] cursor-pointer hover:opacity-85">Maintenance</button>
+                        <button onClick={() => onWeaponClick(w.id)} className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.03em] px-2.5 py-1 rounded-full border border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--well)] cursor-pointer">Details</button>
+                        <button onClick={() => setWeaponModal({ mode: 'edit', weapon: w })} className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.03em] px-2.5 py-1 rounded-full border border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--well)] cursor-pointer">Edit</button>
+                        <button onClick={() => deleteWeapon(w.id)} className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.03em] px-2.5 py-1 rounded-full border border-[var(--border)] text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer">Delete</button>
                       </div>
                     </div>
                   )
@@ -8748,7 +8765,7 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
               </div>
             </div>
           ) : (
-            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 items-stretch">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3 items-stretch">
               {filteredWeapons.map(w => {
                 const total = totals[w.id]
                 const maintReady = !(totalsLoading || maintenanceLoading || total === undefined)
@@ -8765,228 +8782,173 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                 const totalMags = wMags.reduce((sum, m) => sum + m.quantity, 0)
                 const mountedAccs = wAccs.filter(a => a.mounted !== false)
                 const unmountedCount = wAccs.length - mountedAccs.length
-                const hasGear = totalMags > 0 || mountedAccs.length > 0 || unmountedCount > 0
                 const visibleMounted = mountedAccs.slice(0, 2)
                 const extraMounted = mountedAccs.length - visibleMounted.length
-
                 const isNewWeapon = w.createdAt ? (Date.now() - new Date(w.createdAt).getTime()) < 7 * 86400000 : false
-                const addedLabel = w.createdAt
-                  ? new Date(w.createdAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-                  : null
 
-                const cardSurface = hasOverdue
-                  ? 'border-red-300/80 dark:border-red-900/70 bg-red-50/50 dark:bg-red-950/25 hover:border-red-400 dark:hover:border-red-700'
+                const statusPill = hasOverdue
+                  ? { label: overdueCount > 1 ? `${overdueCount} OVERDUE` : 'OVERDUE', tone: 'danger' as const }
                   : hasDue
-                    ? 'border-amber-300/80 dark:border-amber-900/70 bg-amber-50/50 dark:bg-amber-950/25 hover:border-amber-400 dark:hover:border-amber-700'
-                    : isNewWeapon
-                      ? 'border-emerald-300/80 dark:border-emerald-800/70 bg-emerald-50/50 dark:bg-emerald-950/20 hover:border-emerald-400 dark:hover:border-emerald-700'
-                      : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 hover:border-neutral-400 dark:hover:border-neutral-500'
+                    ? { label: dueCount > 1 ? `${dueCount} DUE` : 'DUE SOON', tone: 'warn' as const }
+                    : topEval
+                      ? { label: 'CLEAN', tone: 'ok' as const }
+                      : isNewWeapon
+                        ? { label: 'NEW', tone: 'ok' as const }
+                        : { label: 'NO SCHED', tone: 'well' as const }
+
+                const pct = topEval
+                  ? topEval.schedule.intervalRounds != null
+                    ? topEval.pctRounds
+                    : topEval.schedule.intervalDays != null
+                      ? topEval.pctDays
+                      : topEval.dueAfterFiring ? 100 : 0
+                  : 0
+                const barTone = hasOverdue
+                  ? 'bg-[var(--danger)]'
+                  : hasDue
+                    ? 'bg-[var(--warn)]'
+                    : 'bg-[var(--accent)]'
 
                 return (
-              <div
-                key={w.id}
-                role="button"
-                tabIndex={0}
-                onClick={() => onWeaponClick(w.id)}
-                onKeyDown={e => {
-                  if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
-                    e.preventDefault()
-                    onWeaponClick(w.id)
-                  }
-                }}
-                className={`rounded-xl border shadow-sm hover:shadow-md p-5 flex flex-col h-full cursor-pointer transition-all ${cardSurface}`}
-              >
-                <div className="flex items-start justify-between gap-2.5">
-                  <div className="flex items-center gap-3 min-w-0">
-                    {weaponPhotos[w.id] && (
-                      <div className="relative w-14 h-14 rounded-lg overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 shrink-0">
-                        <AuthImage photoId={weaponPhotos[w.id].photoId} variant="thumb" alt={w.name} className="w-full h-full object-cover" />
-                        {weaponPhotos[w.id].count > 1 && (
-                          <span className="absolute bottom-0.5 right-0.5 px-1 py-0 rounded bg-black/70 text-white text-[9px] font-semibold tabular-nums">
-                            {weaponPhotos[w.id].count}
+                  <div
+                    key={w.id}
+                    role="button"
+                    tabIndex={0}
+                    onClick={() => onWeaponClick(w.id)}
+                    onKeyDown={e => {
+                      if (e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ')) {
+                        e.preventDefault()
+                        onWeaponClick(w.id)
+                      }
+                    }}
+                    className="rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-hidden flex flex-col h-full cursor-pointer hover:border-[var(--subtle)] transition-colors"
+                  >
+                    <div className="p-4 flex-1 flex flex-col">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="recon-micro truncate">{w.caliber} · {w.type}</span>
+                        <div className="shrink-0 flex items-center gap-1" onClick={e => e.stopPropagation()}>
+                          <span className={`inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.03em] px-2.5 py-0.5 rounded-full ${statusTagStyle(statusPill.tone)}`}>
+                            {statusPill.tone !== 'well' && <span className="w-1.5 h-1.5 rounded-full bg-current" />}
+                            {statusPill.label}
+                          </span>
+                          <div className="relative">
+                            <button
+                              type="button"
+                              aria-label={`More actions for ${w.name}`}
+                              aria-expanded={openMenuId === w.id}
+                              onClick={() => setOpenMenuId(id => id === w.id ? null : w.id)}
+                              className="w-7 h-7 inline-flex items-center justify-center rounded-lg text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--well)] cursor-pointer transition-colors"
+                            >
+                              ⋯
+                            </button>
+                            {openMenuId === w.id && (
+                              <div className="absolute right-0 top-full mt-1 w-32 rounded-xl border border-[var(--border)] bg-[var(--card)] py-1 z-20 shadow-lg">
+                                <button
+                                  type="button"
+                                  onClick={() => { setOpenMenuId(null); setWeaponModal({ mode: 'edit', weapon: w }) }}
+                                  className="w-full text-left px-3 py-1.5 text-xs text-[var(--fg)] hover:bg-[var(--well)] cursor-pointer"
+                                >
+                                  Edit weapon
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => { setOpenMenuId(null); deleteWeapon(w.id) }}
+                                  className="w-full text-left px-3 py-1.5 text-xs text-[var(--danger)] hover:bg-[var(--danger-soft)] cursor-pointer"
+                                >
+                                  Delete
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-3 mt-2 min-w-0">
+                        {weaponPhotos[w.id] && (
+                          <div className="relative w-12 h-12 rounded-xl overflow-hidden border border-[var(--border)] bg-[var(--well)] shrink-0">
+                            <AuthImage photoId={weaponPhotos[w.id].photoId} variant="thumb" alt={w.name} className="w-full h-full object-cover" />
+                            {weaponPhotos[w.id].count > 1 && (
+                              <span className="absolute bottom-0.5 right-0.5 px-1 py-0 rounded bg-black/75 text-white font-mono text-[9px] font-semibold tabular-nums">
+                                {weaponPhotos[w.id].count}
+                              </span>
+                            )}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <p className="text-[15px] font-bold tracking-tight text-[var(--fg)] truncate">{w.name}</p>
+                          <p className="text-[11.5px] text-[var(--muted)] truncate mt-0.5">
+                            {visibleMounted.length > 0
+                              ? visibleMounted.map(a => a.name).join(' · ') + (extraMounted > 0 ? ` +${extraMounted}` : '')
+                              : w.brand || (w.serialNumber ? `S/N ${w.serialNumber}` : 'No accessories mounted')}
+                          </p>
+                        </div>
+                      </div>
+
+                      <div className="mt-3.5 flex items-baseline justify-between gap-2">
+                        {totalsLoading && total === undefined ? (
+                          <div className="h-5 w-16 bg-[var(--well)] animate-pulse rounded" />
+                        ) : (
+                          <span className="font-mono text-sm font-bold tabular-nums text-[var(--fg)]">
+                            {total?.toLocaleString() ?? '0'}{' '}
+                            <span className="text-[10.5px] font-medium text-[var(--muted)]">RDS</span>
                           </span>
                         )}
+                        <span className="recon-micro">
+                          {totalMags > 0
+                            ? `${totalMags} ${totalMags === 1 ? 'MAG' : 'MAGS'}`
+                            : unmountedCount > 0
+                              ? `${unmountedCount} ROTATION`
+                              : '0 MAGS'}
+                        </span>
                       </div>
-                    )}
-                    <div className="min-w-0">
-                      <p className="text-lg font-bold text-neutral-900 dark:text-neutral-100 truncate">{w.name}</p>
-                      <p className="text-xs text-neutral-500 dark:text-neutral-400 mt-0.5 truncate">
-                        {w.brand && <span className="font-medium">{w.brand} · </span>}
-                        <span className="capitalize">{w.type}</span> · {w.caliber}
-                      </p>
+
+                      <div className="mt-auto pt-2.5">
+                        {!maintReady ? (
+                          <div className="h-[5px] rounded-full bg-[var(--well)] animate-pulse" />
+                        ) : topEval ? (
+                          <>
+                            <div className="h-[5px] rounded-full bg-[var(--well)] overflow-hidden">
+                              <div
+                                className={`h-full rounded-full transition-[width] duration-300 ${barTone}`}
+                                style={{ width: `${Math.min(100, Math.max(4, pct))}%` }}
+                              />
+                            </div>
+                            <div className="mt-1.5 flex items-center justify-between gap-2 font-mono text-[10px] text-[var(--muted)] tabular-nums">
+                              <span className="truncate">{topEval.schedule.name}{extraSchedules > 0 ? ` +${extraSchedules}` : ''}</span>
+                              <span className={`shrink-0 ${hasOverdue ? 'text-[var(--danger)] font-semibold' : hasDue ? 'text-[var(--warn)] font-semibold' : ''}`}>
+                                {topEval.statusLabel}
+                              </span>
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <div className="h-[5px] rounded-full bg-[var(--well)] overflow-hidden" />
+                            <p className="mt-1.5 font-mono text-[10px] text-[var(--subtle)]">
+                              No maintenance schedule configured
+                            </p>
+                          </>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  <div className="shrink-0 flex items-center gap-1" onClick={e => e.stopPropagation()}>
-                    {hasOverdue ? (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-red-100 dark:bg-red-950/80 text-red-700 dark:text-red-300 border border-red-200 dark:border-red-800/80">
-                        <span className="w-1.5 h-1.5 rounded-full bg-red-500" />
-                        {overdueCount > 1 ? `${overdueCount} overdue` : 'Overdue'}
-                      </span>
-                    ) : hasDue ? (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-amber-100 dark:bg-amber-950/80 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800/80">
-                        <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                        {dueCount > 1 ? `${dueCount} due` : 'Due'}
-                      </span>
-                    ) : isNewWeapon ? (
-                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold px-2.5 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/80 text-emerald-800 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800/80">
-                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                        New addition
-                      </span>
-                    ) : (
-                      <span className="text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 px-2 py-0.5 rounded-full">{w.caliber}</span>
-                    )}
-                    <div className="relative">
-                      <button
-                        type="button"
-                        aria-label={`More actions for ${w.name}`}
-                        aria-expanded={openMenuId === w.id}
-                        onClick={() => setOpenMenuId(id => id === w.id ? null : w.id)}
-                        className="w-7 h-7 inline-flex items-center justify-center rounded-lg border border-transparent hover:border-neutral-300 dark:hover:border-neutral-600 hover:bg-black/[0.04] dark:hover:bg-white/[0.06] text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer transition-colors"
-                      >
-                        ⋯
-                      </button>
-                      {openMenuId === w.id && (
-                        <div className="absolute right-0 top-full mt-1.5 w-32 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-lg py-1 z-20">
-                          <button
-                            type="button"
-                            onClick={() => { setOpenMenuId(null); setWeaponModal({ mode: 'edit', weapon: w }) }}
-                            className="w-full text-left px-3 py-1.5 text-xs text-neutral-700 dark:text-neutral-200 hover:bg-neutral-100 dark:hover:bg-neutral-800 cursor-pointer"
-                          >
-                            Edit weapon
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => { setOpenMenuId(null); deleteWeapon(w.id) }}
-                            className="w-full text-left px-3 py-1.5 text-xs text-red-600 dark:text-red-400 hover:bg-red-50 dark:hover:bg-red-950/40 cursor-pointer"
-                          >
-                            Delete
-                          </button>
-                        </div>
-                      )}
-                    </div>
-                  </div>
-                </div>
 
-                <div className="mt-4">
-                  {totalsLoading && total === undefined ? (
-                    <div className="h-8 w-20 bg-neutral-100 dark:bg-neutral-800 animate-pulse rounded" />
-                  ) : (
-                    <p className="text-3xl font-bold tabular-nums text-neutral-900 dark:text-neutral-100">{total?.toLocaleString() ?? '0'}</p>
-                  )}
-                  <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">rounds fired · total</p>
-                  {(w.initialRounds ?? 0) > 0 && !totalsLoading && (
-                    <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5 tabular-nums">
-                      {w.initialRounds.toLocaleString()} prior + {Math.max(0, (total ?? 0) - w.initialRounds).toLocaleString()} tracked
-                    </p>
-                  )}
-                </div>
-
-                {(w.serialNumber || w.notes) && (
-                  <div className="mt-2.5 space-y-0.5">
-                    {w.serialNumber && <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">S/N: {w.serialNumber}</p>}
-                    {w.notes && <p className="text-xs text-neutral-500 dark:text-neutral-400 truncate">{w.notes}</p>}
-                  </div>
-                )}
-
-                <div className="mt-3 flex items-center gap-1.5 flex-wrap min-h-[22px]">
-                  {hasGear ? (
-                    <>
-                      {totalMags > 0 && (
-                        <span className="inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-700 dark:text-neutral-300 tabular-nums">
-                          {totalMags} {totalMags === 1 ? 'mag' : 'mags'}
-                        </span>
-                      )}
-                      {visibleMounted.map(acc => {
-                        const meta = getAccessoryCategoryMeta(acc.category)
-                        return (
-                          <span
-                            key={acc.id}
-                            title={`${meta.label}: ${acc.name}${acc.brand ? ` (${acc.brand})` : ''}`}
-                            className={`inline-flex items-center text-[11px] font-medium px-2 py-0.5 rounded-full max-w-[180px] truncate ${meta.chipClass}`}
-                          >
-                            {meta.label} · {acc.name}
-                          </span>
-                        )
-                      })}
-                      {extraMounted > 0 && (
-                        <span className="inline-flex items-center text-[11px] px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 tabular-nums">
-                          +{extraMounted} more
-                        </span>
-                      )}
-                      {unmountedCount > 0 && (
-                        <span className="inline-flex items-center text-[11px] px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 tabular-nums">
-                          {unmountedCount} rotation
-                        </span>
-                      )}
-                    </>
-                  ) : (
-                    <span className="text-[11px] text-neutral-400 dark:text-neutral-500 italic">No gear tracked</span>
-                  )}
-                </div>
-
-                {/* Pinned uniform maintenance + footer band */}
-                <div className="mt-auto pt-4 flex flex-col gap-3" onClick={e => e.stopPropagation()}>
-                  {!maintReady ? (
-                    <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 p-3">
-                      <div className="h-3 w-24 bg-neutral-100 dark:bg-neutral-800 animate-pulse rounded" />
-                      <div className="mt-2 h-1.5 bg-neutral-100 dark:bg-neutral-800 animate-pulse rounded" />
-                    </div>
-                  ) : !topEval ? (
-                    <button
-                      type="button"
-                      onClick={() => setMaintWeapon(w)}
-                      className="w-full text-xs px-3 py-3 border border-dashed border-neutral-300 dark:border-neutral-600 rounded-lg text-neutral-500 dark:text-neutral-400 hover:border-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-300 cursor-pointer transition-colors"
-                    >
-                      No maintenance schedule · Set up →
-                    </button>
-                  ) : (() => {
-                    const isOverdue = topEval.overdueRounds || topEval.overdueDays
-                    const isAmber = !isOverdue && topEval.isDue
-                    const pct = topEval.schedule.intervalRounds != null
-                      ? topEval.pctRounds
-                      : topEval.schedule.intervalDays != null
-                        ? topEval.pctDays
-                        : topEval.dueAfterFiring ? 100 : 0
-                    return (
+                    <div className="flex border-t border-[var(--border)] divide-x divide-[var(--border)]" onClick={e => e.stopPropagation()}>
                       <button
                         type="button"
                         onClick={() => setMaintWeapon(w)}
-                        className={`w-full text-left rounded-lg border p-3 cursor-pointer transition-colors ${
-                          isOverdue
-                            ? 'bg-white/70 dark:bg-neutral-950/45 border-red-200/90 dark:border-red-900/70 hover:bg-white dark:hover:bg-neutral-950/70'
-                            : isAmber
-                              ? 'bg-white/70 dark:bg-neutral-950/45 border-amber-200/90 dark:border-amber-900/70 hover:bg-white dark:hover:bg-neutral-950/70'
-                              : 'bg-neutral-50/80 dark:bg-neutral-800/70 border-neutral-200 dark:border-neutral-700 hover:bg-neutral-100/80 dark:hover:bg-neutral-800'
-                        }`}
+                        className="flex-1 py-2.5 px-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--muted)] hover:bg-[var(--well)] hover:text-[var(--fg)] transition-colors cursor-pointer"
                       >
-                        <div className="flex items-baseline justify-between gap-2 text-xs">
-                          <span className={`font-semibold truncate ${isOverdue ? 'text-red-700 dark:text-red-300' : isAmber ? 'text-amber-700 dark:text-amber-300' : 'text-neutral-800 dark:text-neutral-200'}`}>
-                            {topEval.schedule.name}
-                          </span>
-                          <span className={`text-[11px] shrink-0 tabular-nums ${isOverdue ? 'text-red-600 dark:text-red-400 font-semibold' : isAmber ? 'text-amber-700 dark:text-amber-300 font-semibold' : 'text-neutral-500 dark:text-neutral-400'}`}>
-                            {topEval.statusLabel}
-                          </span>
-                        </div>
-                        <div className="mt-1.5 h-1.5 bg-neutral-200/80 dark:bg-neutral-700/80 rounded-full overflow-hidden">
-                          <div
-                            className={`h-full rounded-full ${isOverdue ? 'bg-red-500' : isAmber ? 'bg-amber-500' : topEval.schedule.intervalRounds == null && topEval.schedule.intervalDays != null ? 'bg-blue-600' : 'bg-neutral-900 dark:bg-neutral-100'}`}
-                            style={{ width: `${Math.min(100, Math.max(0, pct))}%` }}
-                          />
-                        </div>
-                        <div className="mt-1.5 flex items-center justify-between text-[11px] text-neutral-500 dark:text-neutral-400">
-                          <span>{extraSchedules > 0 ? `+${extraSchedules} more schedule${extraSchedules !== 1 ? 's' : ''}` : '1 schedule'}</span>
-                          <span className="font-semibold text-blue-600 dark:text-blue-400">{isOverdue || isAmber ? 'Log / Manage →' : 'Manage →'}</span>
-                        </div>
+                        {topEval ? 'Log Clean' : 'Schedule'}
                       </button>
-                    )
-                  })()}
-
-                  {addedLabel && (
-                    <p className="text-[11px] text-neutral-400 dark:text-neutral-500 tabular-nums">Added {addedLabel}</p>
-                  )}
-                </div>
-              </div>
-            )
+                      <button
+                        type="button"
+                        onClick={() => onWeaponClick(w.id)}
+                        className="flex-1 py-2.5 px-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--muted)] hover:bg-[var(--well)] hover:text-[var(--fg)] transition-colors cursor-pointer"
+                      >
+                        Details ›
+                      </button>
+                    </div>
+                  </div>
+                )
               })}
             </div>
           )}
@@ -8997,11 +8959,11 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
       <section className="mt-8">
         <div className="flex items-center justify-between mb-3">
           <div className="flex items-center gap-2">
-            <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">
-              Gear in Safe (Unassigned)
+            <h3 className="recon-micro">
+              GEAR IN SAFE (UNASSIGNED)
             </h3>
             {gearSummary.unassignedAccessories.length > 0 && (
-              <span className="text-xs px-2 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300 tabular-nums">
+              <span className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--well)] text-[var(--muted)] tabular-nums">
                 {gearSummary.unassignedAccessories.length}
               </span>
             )}
@@ -9009,15 +8971,15 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
           <button
             type="button"
             onClick={() => { setShowAddSafeGear(true); setEditingSafeGearId(null) }}
-            className="text-xs px-3 py-1.5 border border-neutral-300 dark:border-neutral-600 rounded-lg cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800"
+            className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.04em] px-3 py-1.5 border border-[var(--border)] bg-[var(--card)] text-[var(--fg)] rounded-full cursor-pointer hover:bg-[var(--well)] transition-colors"
           >
             + Add Gear
           </button>
         </div>
 
         {gearSummary.unassignedAccessories.length === 0 ? (
-          <div className="rounded-xl border border-dashed border-neutral-200 dark:border-neutral-700 p-5 text-center">
-            <p className="text-xs text-neutral-500 dark:text-neutral-400">
+          <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] p-5 text-center">
+            <p className="text-xs text-[var(--muted)]">
               No loose gear in the safe. Track spare optics, holsters, lights, or parts here and attach them to a gun anytime.
             </p>
           </div>
@@ -9026,33 +8988,33 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
             {gearSummary.unassignedAccessories.map(acc => {
               const meta = getAccessoryCategoryMeta(acc.category)
               return (
-                <div key={acc.id} className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-4 shadow-sm flex flex-col gap-2">
+                <div key={acc.id} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-4 flex flex-col gap-2">
                   <div className="flex items-start justify-between gap-2">
                     <div className="flex items-center gap-2.5 min-w-0">
                       {accessoryPhotos[acc.id] && (
-                        <div className="w-10 h-10 rounded-lg overflow-hidden border border-neutral-200 dark:border-neutral-700 bg-neutral-100 dark:bg-neutral-800 shrink-0">
+                        <div className="w-10 h-10 rounded-lg overflow-hidden border border-[var(--border)] bg-[var(--well)] shrink-0">
                           <AuthImage photoId={accessoryPhotos[acc.id].photoId} variant="thumb" alt={acc.name} className="w-full h-full object-cover" />
                         </div>
                       )}
                       <div className="min-w-0">
                         <div className="flex items-center gap-1.5 flex-wrap">
-                        <span className={`text-[10px] font-semibold px-1.5 py-0.5 rounded-full ${meta.chipClass}`}>
-                          {meta.badge}
-                        </span>
-                        {acc.batteryType && (
-                          <span className="text-[10px] font-medium px-1.5 py-0.5 rounded-full bg-neutral-100 dark:bg-neutral-800 text-neutral-600 dark:text-neutral-300">
-                            {acc.batteryType}
+                          <span className="font-mono text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-[var(--well)] text-[var(--muted)]">
+                            {meta.badge}
                           </span>
-                        )}
+                          {acc.batteryType && (
+                            <span className="font-mono text-[10px] font-medium px-2 py-0.5 rounded-full bg-[var(--well)] text-[var(--muted)]">
+                              {acc.batteryType}
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-sm font-semibold text-[var(--fg)] mt-1 truncate">{acc.name}</p>
+                        {acc.brand && <p className="text-xs text-[var(--muted)]">{acc.brand}</p>}
                       </div>
-                      <p className="text-sm font-semibold text-neutral-900 dark:text-neutral-100 mt-1 truncate">{acc.name}</p>
-                      {acc.brand && <p className="text-xs text-neutral-500 dark:text-neutral-400">{acc.brand}</p>}
-                    </div>
                     </div>
                   </div>
-                  {acc.serialNumber && <p className="text-[11px] text-neutral-500 dark:text-neutral-400">S/N: {acc.serialNumber}</p>}
-                  {acc.notes && <p className="text-xs text-neutral-500 dark:text-neutral-400">{acc.notes}</p>}
-                  <div className="mt-auto pt-2 border-t border-neutral-100 dark:border-neutral-800 flex items-center gap-2 flex-wrap">
+                  {acc.serialNumber && <p className="font-mono text-[11px] text-[var(--muted)]">S/N: {acc.serialNumber}</p>}
+                  {acc.notes && <p className="text-xs text-[var(--muted)]">{acc.notes}</p>}
+                  <div className="mt-auto pt-2.5 border-t border-[var(--border)] flex items-center gap-2 flex-wrap">
                     {weapons.length > 0 && (
                       <select
                         defaultValue=""
@@ -9065,7 +9027,7 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                           })
                           if (res.ok) await loadGearSummary()
                         }}
-                        className="flex-1 min-w-[130px] text-xs px-2 py-1 border border-neutral-300 dark:border-neutral-600 rounded bg-white dark:bg-neutral-900 cursor-pointer"
+                        className="flex-1 min-w-[130px] text-xs px-2 py-1 border border-[var(--border)] rounded-lg bg-[var(--well)] text-[var(--fg)] cursor-pointer"
                       >
                         <option value="" disabled>Attach to gun…</option>
                         {weapons.map(w => (
@@ -9076,7 +9038,7 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                     <button
                       type="button"
                       onClick={() => { setEditingSafeGearId(acc.id); setShowAddSafeGear(false) }}
-                      className="text-xs px-2 py-1 border border-neutral-200 dark:border-neutral-700 rounded cursor-pointer hover:bg-neutral-50 dark:hover:bg-neutral-800"
+                      className="font-mono text-[10.5px] font-semibold uppercase px-2.5 py-1 border border-[var(--border)] text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--well)] rounded-lg cursor-pointer"
                     >
                       Edit
                     </button>
@@ -9092,7 +9054,7 @@ function WeaponManager({ weapons, onRefresh, onWeaponClick }: { weapons: Weapon[
                         const res = await apiFetch(`/weapons/accessories/${acc.id}`, { method: 'DELETE' })
                         if (res.ok) await loadGearSummary()
                       }}
-                      className="text-xs px-2 py-1 border border-red-200 text-red-600 rounded cursor-pointer hover:bg-red-50 dark:hover:bg-red-950/30"
+                      className="font-mono text-[10.5px] font-semibold uppercase px-2.5 py-1 border border-[var(--border)] text-[var(--danger)] hover:bg-[var(--danger-soft)] rounded-lg cursor-pointer"
                     >
                       Delete
                     </button>
@@ -10020,28 +9982,40 @@ function LiveRangeCard({ session, onResume }: { session: RangeDaySession; onResu
   const rounds = (session.strings ?? []).reduce((s, x) => s + x.rounds, 0)
   const guns = (session.weapons ?? []).map(w => w.name)
   return (
-    <button type="button" onClick={onResume}
-      className="w-full text-left rounded-2xl border border-green-300 dark:border-green-800 bg-green-50 dark:bg-green-950/30 p-4 shadow-sm hover:shadow-md transition-all cursor-pointer">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2">
-          <span className="relative flex h-2.5 w-2.5">
-            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-500 opacity-60" />
-            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-green-600" />
+    <div className="rounded-2xl border border-[var(--danger)]/50 bg-[var(--card)] overflow-hidden flex flex-col justify-between h-full">
+      <div className="p-4">
+        <div className="flex items-center justify-between gap-3">
+          <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--danger-soft)] text-[var(--danger)] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.04em]">
+            <span className="relative flex h-2 w-2">
+              <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--danger)] opacity-60" />
+              <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--danger)]" />
+            </span>
+            LIVE SESSION
           </span>
-          <p className="text-sm font-semibold text-green-800 dark:text-green-300">Range day live</p>
+          {session.startedAt && (
+            <span className="font-mono text-lg font-bold tabular-nums text-[var(--fg)]">
+              <TabElapsed start={session.startedAt} />
+            </span>
+          )}
         </div>
-        {session.startedAt && (
-          <p className="text-xl font-bold tabular-nums text-green-800 dark:text-green-200">
-            <TabElapsed start={session.startedAt} />
-          </p>
-        )}
+        <p className="text-[17px] font-bold tracking-tight text-[var(--fg)] mt-2.5 truncate">
+          {session.note || (guns.length > 0 ? guns.slice(0, 2).join(' + ') : 'Active range day')}
+        </p>
+        <p className="font-mono text-[11px] text-[var(--muted)] tabular-nums mt-1">
+          {rounds.toLocaleString()} RDS FIRED{guns.length > 0 ? ` · ${guns.slice(0, 2).join(', ')}${guns.length > 2 ? ` +${guns.length - 2}` : ''}` : ''}
+        </p>
       </div>
-      {session.note && <p className="text-sm text-green-700 dark:text-green-400 mt-1 italic">“{session.note}”</p>}
-      <p className="text-xs text-green-700 dark:text-green-400 mt-1">
-        {rounds.toLocaleString()} rds fired{guns.length > 0 ? ` · ${guns.slice(0, 2).join(', ')}${guns.length > 2 ? ` +${guns.length - 2} more` : ''}` : ''}
-      </p>
-      <p className="text-xs font-semibold text-green-800 dark:text-green-300 mt-2">Resume →</p>
-    </button>
+      <div className="border-t border-dashed border-[var(--border)] bg-[var(--well)]/60 px-4 py-2.5 flex items-center justify-between gap-3">
+        <button
+          type="button"
+          onClick={onResume}
+          className="inline-flex items-center gap-1.5 rounded-full bg-[var(--danger)] text-white px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.04em] cursor-pointer hover:opacity-90 active:scale-[0.98] transition"
+        >
+          ▶ Resume Session
+        </button>
+        <span className="recon-micro">IN PROGRESS</span>
+      </div>
+    </div>
   )
 }
 
@@ -10094,31 +10068,31 @@ function StagedHomeCard({ pack, ammoTypes, hasActive, onStart, onReview }: {
 
   return (
     <>
-      <div className="rounded-2xl bg-zinc-900 text-zinc-50 border border-zinc-800 overflow-hidden shadow-sm dark:shadow-none">
+      <div className="rounded-2xl bg-[var(--card)] text-[var(--fg)] border border-[var(--border)] overflow-hidden flex flex-col justify-between h-full">
         {progress != null && progress.total > 0 && (
-          <div className="h-[3px] bg-zinc-800 w-full">
+          <div className="h-[3px] bg-[var(--well)] w-full">
             <div
-              className={`h-full transition-[width,background-color] duration-300 ease-out ${allPacked ? 'bg-green-600' : 'bg-blue-500'}`}
+              className="h-full bg-[var(--accent)] transition-[width] duration-300 ease-out"
               style={{ width: `${pct}%` }}
             />
           </div>
         )}
-        <div className="p-3.5 pb-3">
+        <div className="p-4 pb-3.5">
           <div className="flex items-center justify-between gap-2">
-            <span className={`inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider transition-colors duration-200 ${allPacked ? 'text-green-400' : 'text-blue-300'}`}>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] px-2.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.04em]">
               <span className="h-1.5 w-1.5 rounded-full bg-current shrink-0" />
-              {allPacked ? 'Ready to shoot' : 'Staged pack'}
+              {allPacked ? 'READY // PACKED' : 'STAGED PACK'}
             </span>
             {progress != null && progress.total > 0 ? (
-              <span className={`text-[10.5px] font-semibold px-2 py-0.5 rounded-full tabular-nums shrink-0 transition-colors duration-200 ${allPacked ? 'bg-green-950 text-green-300' : 'bg-zinc-800 text-zinc-300'}`}>
-                {progress.packed}/{progress.total} packed{allPacked ? ' ✓' : ''}
+              <span className={`font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full tabular-nums shrink-0 ${allPacked ? 'bg-[var(--accent-soft)] text-[var(--accent)]' : 'bg-[var(--well)] text-[var(--muted)]'}`}>
+                {progress.packed}/{progress.total} PACKED{allPacked ? ' ✓' : ''}
               </span>
             ) : (
-              <span className="text-[10.5px] font-semibold px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-300 shrink-0">Staged</span>
+              <span className="recon-micro shrink-0">STAGED</span>
             )}
           </div>
 
-          <p className="text-base font-bold tracking-tight text-zinc-50 truncate mt-1 mb-2">
+          <p className="text-[17px] font-bold tracking-tight text-[var(--fg)] truncate mt-2.5 mb-2">
             {pack.note || matchedRange?.name || 'Untitled pack'}
           </p>
 
@@ -10127,12 +10101,12 @@ function StagedHomeCard({ pack, ammoTypes, hasActive, onStart, onReview }: {
               {matchedRange.ruleTags.slice(0, 3).map((tag) => (
                 <span
                   key={tag}
-                  className={`text-[10px] font-medium px-2 py-0.5 rounded-full ${
+                  className={`font-mono text-[10px] font-medium px-2 py-0.5 rounded-full ${
                     rangeRuleTone(tag) === 'warn'
-                      ? 'bg-amber-500/20 text-amber-200 border border-amber-500/30'
+                      ? 'bg-[var(--warn-soft)] text-[var(--warn)]'
                       : rangeRuleTone(tag) === 'good'
-                        ? 'bg-emerald-500/20 text-emerald-200 border border-emerald-500/30'
-                        : 'bg-zinc-800 text-zinc-300 border border-zinc-700'
+                        ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                        : 'bg-[var(--well)] text-[var(--muted)]'
                   }`}
                 >
                   {rangeRuleLabel(tag)}
@@ -10143,7 +10117,7 @@ function StagedHomeCard({ pack, ammoTypes, hasActive, onStart, onReview }: {
                   href={matchedRange.bookingUrl}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-zinc-800 text-zinc-200 border border-zinc-700 hover:bg-zinc-700 transition"
+                  className="font-mono text-[10px] font-semibold px-2 py-0.5 rounded-full bg-[var(--well)] text-[var(--fg)] border border-[var(--border)] hover:opacity-80 transition"
                 >
                   Book Lane ↗
                 </a>
@@ -10152,7 +10126,7 @@ function StagedHomeCard({ pack, ammoTypes, hasActive, onStart, onReview }: {
                 <button
                   type="button"
                   onClick={() => setScanOpen(true)}
-                  className="text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-white text-black hover:bg-zinc-200 transition cursor-pointer"
+                  className="font-mono text-[10px] font-semibold px-2.5 py-0.5 rounded-full bg-[var(--fg)] text-[var(--bg)] hover:opacity-85 transition cursor-pointer"
                 >
                   Scan Pass
                 </button>
@@ -10160,81 +10134,71 @@ function StagedHomeCard({ pack, ammoTypes, hasActive, onStart, onReview }: {
             </div>
           )}
 
-          <div className="rounded-xl bg-zinc-800/70 border border-zinc-700/60 px-3 py-2.5 flex items-center justify-between gap-3">
+          <div className="rounded-xl bg-[var(--well)] border border-[var(--border)] px-3 py-2.5 flex items-center justify-between gap-3">
             {detail == null ? (
-              <p className="text-xs text-zinc-400">Loading pack…</p>
+              <p className="text-xs text-[var(--muted)]">Loading pack…</p>
             ) : (
               <>
                 <div className="flex flex-wrap gap-1.5 flex-1 min-w-0">
                   {visibleGuns.length > 0 ? (
                     <>
                       {visibleGuns.map((g, i) => (
-                        <span key={g.id ?? i} className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-100 bg-zinc-800 border border-zinc-700/80 px-2 py-0.5 rounded-md max-w-full">
+                        <span key={g.id ?? i} className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--fg)] bg-[var(--card)] border border-[var(--border)] px-2 py-0.5 rounded-md max-w-full">
                           <span className="truncate">{g.name}</span>
-                          {g.caliber && <span className="text-[11px] font-normal text-zinc-400 shrink-0">{g.caliber}</span>}
+                          {g.caliber && <span className="font-mono text-[10px] font-medium text-[var(--muted)] shrink-0">{g.caliber}</span>}
                         </span>
                       ))}
                       {extraGunCount > 0 && (
-                        <span className="inline-flex items-center text-xs font-medium text-zinc-400 bg-zinc-800/80 border border-zinc-700/60 px-2 py-0.5 rounded-md">
-                          +{extraGunCount} more
+                        <span className="inline-flex items-center font-mono text-[11px] font-medium text-[var(--muted)] bg-[var(--card)] border border-[var(--border)] px-2 py-0.5 rounded-md">
+                          +{extraGunCount}
                         </span>
                       )}
                     </>
                   ) : (
-                    <span className="text-xs text-zinc-400">No weapons selected</span>
+                    <span className="text-xs text-[var(--muted)]">No weapons selected</span>
                   )}
                 </div>
-                <span className="w-px self-stretch bg-zinc-700/80 shrink-0" aria-hidden="true" />
+                <span className="w-px self-stretch bg-[var(--border)] shrink-0" aria-hidden="true" />
                 <div className="text-right shrink-0 pl-0.5">
-                  <p className="text-[9px] uppercase tracking-wider text-zinc-400">Rounds</p>
-                  <p className="text-base font-bold tabular-nums text-zinc-50 leading-tight">{total.toLocaleString()}</p>
+                  <p className="recon-micro">ROUNDS</p>
+                  <p className="font-mono text-base font-bold tabular-nums text-[var(--fg)] leading-tight mt-0.5">{total.toLocaleString()}</p>
                 </div>
               </>
             )}
           </div>
+        </div>
 
+        <div className="border-t border-dashed border-[var(--border)] bg-[var(--well)]/60 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2.5">
           <button
             type="button"
             onClick={() => onStart(pack.id)}
             disabled={hasActive}
             title={hasActive ? 'End the current range day first' : undefined}
-            className={`group mt-3 w-full px-3.5 py-2.5 rounded-xl text-sm font-bold flex items-center justify-between border transition-all duration-200 active:scale-[0.985] cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed ${
-              allPacked
-                ? 'bg-green-600 border-green-600 text-white hover:bg-green-500'
-                : 'bg-zinc-800 border-zinc-700 text-zinc-100 hover:bg-zinc-700/80'
-            }`}
+            className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] px-3.5 py-1.5 font-mono text-[11px] font-bold uppercase tracking-[0.04em] cursor-pointer hover:opacity-90 active:scale-[0.98] transition disabled:opacity-40 disabled:cursor-not-allowed"
           >
-            <span>Start range day</span>
-            <span className="transition-transform duration-200 group-hover:translate-x-0.5">→</span>
+            ▶ Launch Session
           </button>
-        </div>
-
-        <div className="border-t border-dashed border-zinc-800 bg-zinc-950/70 px-3.5 py-2.5 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={() => onReview(pack.id)}
-            className="text-xs font-semibold text-zinc-400 hover:text-zinc-100 transition-colors cursor-pointer"
-          >
-            Review pack →
-          </button>
-          <button
-            type="button"
-            onClick={() => setChecklistOpen(true)}
-            disabled={detail == null}
-            className={`text-xs font-semibold tabular-nums transition-colors cursor-pointer disabled:opacity-40 ${
-              allPacked
-                ? 'text-green-400 hover:text-green-300'
-                : progress != null && progress.total > 0
-                  ? 'text-blue-300 hover:text-blue-200'
-                  : 'text-zinc-300 hover:text-zinc-100'
-            }`}
-          >
-            {progress != null && progress.total > 0
-              ? allPacked
-                ? `Checklist (${progress.packed}/${progress.total} ✓)`
-                : `Review checklist (${progress.packed}/${progress.total})`
-              : 'Checklist'}
-          </button>
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={() => setChecklistOpen(true)}
+              disabled={detail == null}
+              className={`font-mono text-[10.5px] font-semibold uppercase tracking-[0.04em] tabular-nums transition-colors cursor-pointer disabled:opacity-40 ${
+                allPacked ? 'text-[var(--accent)]' : 'text-[var(--muted)] hover:text-[var(--fg)]'
+              }`}
+            >
+              {progress != null && progress.total > 0
+                ? `Checklist ${progress.packed}/${progress.total}`
+                : 'Checklist'}
+            </button>
+            <button
+              type="button"
+              onClick={() => onReview(pack.id)}
+              className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--muted)] hover:text-[var(--fg)] transition-colors cursor-pointer"
+            >
+              Edit ›
+            </button>
+          </div>
         </div>
       </div>
 
@@ -10263,27 +10227,24 @@ function SessionsPerWeekTooltip({ active, payload }: any) {
   const row = payload[0]?.payload
   const sessions = Number(payload[0]?.value ?? 0)
   return (
-    <div className="rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-2 shadow-md text-xs">
-      <p className="text-neutral-400 dark:text-neutral-500 mb-1">{row?.rangeLabel ?? ''}</p>
+    <div className="rounded-xl border border-[var(--border)] bg-[var(--card)] px-3 py-2 text-xs">
+      <p className="font-mono text-[10px] uppercase tracking-wider text-[var(--subtle)] mb-1">{row?.rangeLabel ?? ''}</p>
       <div className="flex items-center gap-2 py-0.5">
-        <span className="w-2 h-2 rounded-full shrink-0" style={{ background: 'var(--chart-1)' }} />
-        <span className="text-neutral-600 dark:text-neutral-400">Sessions</span>
-        <span className="ml-auto pl-3 font-semibold tabular-nums text-neutral-900 dark:text-neutral-100">{sessions}</span>
+        <span className="w-2 h-2 rounded-full shrink-0 bg-[var(--accent)]" />
+        <span className="text-[var(--muted)]">Sessions</span>
+        <span className="ml-auto pl-3 font-mono font-bold tabular-nums text-[var(--fg)]">{sessions}</span>
       </div>
     </div>
   )
 }
 
-// Combined activity card (openGym weight-card anatomy): headline stats,
-// streak, last session, 8-week bars and top calibers in one — a single
-// exit to the Range tab. Bars and streak come from the sessions list we
-// already fetch; only the last session's rounds/guns need one detail call.
-function RangeActivityCard({ pastCount, lifetimeFired, sessionDates, lastEnded, onViewRange }: {
+function RangeActivityCard({ pastCount, lifetimeFired, sessionDates, lastEnded, onViewRange, footer }: {
   pastCount: number
   lifetimeFired: number
   sessionDates: string[]
   lastEnded: { id: number; note: string | null; startedAt: string | null; endedAt: string | null } | null
   onViewRange: () => void
+  footer?: React.ReactNode
 }) {
   const [lastDetail, setLastDetail] = useState<any>(null)
   useEffect(() => {
@@ -10323,41 +10284,57 @@ function RangeActivityCard({ pastCount, lifetimeFired, sessionDates, lastEnded, 
     return { weekData, streak, thisWeek: counts[counts.length - 1] }
   }, [sessionDates])
 
-  if (pastCount === 0) return null
+  if (pastCount === 0 && !footer) return null
   return (
-    <div className="rounded-2xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5">
-      <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Range activity</p>
-      <p className="text-3xl font-bold tabular-nums mt-1">{pastCount} <span className="text-lg font-semibold">session{pastCount !== 1 ? 's' : ''}</span></p>
-      <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1 tabular-nums">
-        {lifetimeFired.toLocaleString()} rds fired{streak > 0 ? ` · ${streak}-wk streak` : ''} · {thisWeek} this week
-      </p>
-      {lastEnded && (
-        <p className="text-sm text-neutral-600 dark:text-neutral-400 mt-2 truncate">
-          Last: {lastWhen ?? 'past session'}{lastRounds != null ? ` · ${lastRounds.toLocaleString()} rds` : ''}{lastGuns.length > 0 ? ` · ${lastGuns.slice(0, 2).join(', ')}${lastGuns.length > 2 ? ` +${lastGuns.length - 2} more` : ''}` : ''}{lastEnded.note ? ` · “${lastEnded.note}”` : ''}
-        </p>
-      )}
-      <div className="mt-4">
-        <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide mb-1.5">Sessions per week</p>
-        <div className="h-[130px] w-full" role="img" aria-label="Sessions per week, last 8 weeks">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={weekData} margin={{ top: 8, right: 4, bottom: 0, left: -24 }} barCategoryGap="30%">
-              <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
-              <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: 'var(--chart-tick)', fontSize: 11 }} />
-              <YAxis tickLine={false} axisLine={false} width={36} allowDecimals={false} tick={{ fill: 'var(--chart-tick)', fontSize: 11 }} />
-              <Tooltip content={<SessionsPerWeekTooltip />} cursor={{ fill: 'var(--chart-grid)', opacity: 0.35 }} />
-              <Bar dataKey="sessions" name="Sessions" fill="var(--chart-1)" radius={[3, 3, 0, 0]} maxBarSize={30} />
-            </BarChart>
-          </ResponsiveContainer>
+    <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-hidden">
+      {pastCount > 0 && (
+        <div className="p-4 sm:p-5">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="recon-micro">03 / RANGE CADENCE</p>
+              <p className="text-[15px] sm:text-base font-bold text-[var(--fg)] mt-1">
+                <span className="font-mono tabular-nums">{pastCount}</span> session{pastCount !== 1 ? 's' : ''} ·{' '}
+                <span className="font-mono tabular-nums">{lifetimeFired.toLocaleString()}</span> rds lifetime
+              </p>
+              <p className="font-mono text-[11px] text-[var(--muted)] mt-0.5 tabular-nums">
+                {thisWeek} this week{streak > 0 ? ` · ${streak}-wk streak` : ''}
+                {lastEnded ? ` · Last ${lastWhen ?? 'session'}${lastRounds != null ? ` (${lastRounds.toLocaleString()} rds)` : ''}` : ''}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={onViewRange}
+              className="recon-micro shrink-0 hover:text-[var(--fg)] transition-colors cursor-pointer"
+            >
+              ALL SESSIONS ›
+            </button>
+          </div>
+          {lastEnded && (lastGuns.length > 0 || lastEnded.note) && (
+            <p className="text-xs text-[var(--muted)] mt-1.5 truncate">
+              {lastGuns.slice(0, 2).join(', ')}{lastGuns.length > 2 ? ` +${lastGuns.length - 2} more` : ''}{lastEnded.note ? `${lastGuns.length > 0 ? ' · ' : ''}“${lastEnded.note}”` : ''}
+            </p>
+          )}
+          <div className="mt-4">
+            <div className="h-[116px] w-full" role="img" aria-label="Sessions per week, last 8 weeks">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={weekData} margin={{ top: 6, right: 4, bottom: 0, left: -26 }} barCategoryGap="28%">
+                  <CartesianGrid vertical={false} stroke="var(--chart-grid)" />
+                  <XAxis dataKey="label" tickLine={false} axisLine={false} tick={{ fill: 'var(--chart-tick)', fontSize: 10.5 }} />
+                  <YAxis tickLine={false} axisLine={false} width={36} allowDecimals={false} tick={{ fill: 'var(--chart-tick)', fontSize: 10.5 }} />
+                  <Tooltip content={<SessionsPerWeekTooltip />} cursor={{ fill: 'var(--well)', opacity: 0.7 }} />
+                  <Bar dataKey="sessions" name="Sessions" fill="var(--accent)" radius={[4, 4, 2, 2]} maxBarSize={28} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </div>
         </div>
-      </div>
-      <div className="flex justify-end mt-3">
-        <button onClick={onViewRange} className="text-xs text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 underline cursor-pointer">All sessions →</button>
-      </div>
+      )}
+      {footer}
     </div>
   )
 }
 
-function LastBackupWidget({ onOpen }: { onOpen: () => void }) {
+function LastBackupCell({ onOpen }: { onOpen: () => void }) {
   const [record, setRecord] = useState<BackupRecord | null>(getLastBackup)
   useEffect(() => {
     const refresh = () => setRecord(getLastBackup())
@@ -10366,21 +10343,23 @@ function LastBackupWidget({ onOpen }: { onOpen: () => void }) {
   }, [])
   const stale = record ? (Date.now() - new Date(record.at).getTime()) > 30 * 86400000 : false
   return (
-    <button type="button" onClick={onOpen}
-      className="w-full text-left rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-4 py-3 mt-3 hover:border-neutral-400 hover:shadow-sm transition-all cursor-pointer flex items-center gap-3">
-      <span className={`w-2 h-2 rounded-full shrink-0 ${record == null || stale ? 'bg-amber-500' : 'bg-green-600'}`} />
-      <span className="min-w-0">
-        <span className="block text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Last backup</span>
-        <span className="block text-sm font-semibold truncate mt-0.5">
-          {record == null
-            ? 'Never backed up'
-            : `${new Date(record.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })} · ${record.kind === 'export' ? 'exported' : 'restored'}`}
-        </span>
-        <span className="block text-xs text-neutral-400 dark:text-neutral-500 mt-0.5 truncate">
-          {record == null ? 'Protect your data — back up now' : record.summary}
-        </span>
-      </span>
-      <span className="ml-auto text-neutral-300 dark:text-neutral-600 shrink-0">›</span>
+    <button
+      type="button"
+      onClick={onOpen}
+      className="w-full text-left p-3.5 hover:bg-[var(--well)]/60 transition-colors cursor-pointer min-w-0"
+    >
+      <div className="flex items-center justify-between gap-2">
+        <span className="recon-micro">LAST BACKUP</span>
+        <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${record == null || stale ? 'bg-[var(--warn)]' : 'bg-[var(--accent)]'}`} />
+      </div>
+      <p className="text-[13px] font-semibold text-[var(--fg)] truncate mt-1">
+        {record == null
+          ? 'Never backed up'
+          : new Date(record.at).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}
+      </p>
+      <p className="font-mono text-[10.5px] text-[var(--muted)] truncate mt-0.5">
+        {record == null ? 'Back up now ›' : record.kind === 'export' ? 'Exported · Verified' : 'Restored · Verified'}
+      </p>
     </button>
   )
 }
@@ -10402,6 +10381,7 @@ function InventoryDashboard({ inventory, ammoTypes, weapons, totals, maintenance
   onViewAmmo: () => void; onViewWeapons: () => void
 }) {
   const totalRounds = useMemo(() => inventory.reduce((s, i) => s + i.balance, 0), [inventory])
+  const caliberCount = useMemo(() => new Set(inventory.map(i => i.caliber).filter(Boolean)).size, [inventory])
   const lifetimeFired = useMemo(() => Object.values(totals).reduce((s, n) => s + n, 0), [totals])
   const topWeapon = useMemo(() => {
     if (weapons.length === 0) return null
@@ -10426,44 +10406,131 @@ function InventoryDashboard({ inventory, ammoTypes, weapons, totals, maintenance
     [weapons, totals, maintenance],
   )
 
-  return (
-    <div className="anim-stagger-children">
-      {activeSession && (
-        <div className="mb-4">
-          <LiveRangeCard session={activeSession} onResume={onResume} />
+  const hasHeroSession = activeSession != null || stagedPacks.length > 0
+
+  const kpiCard = (
+    <div className={`rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-hidden ${hasHeroSession ? 'flex flex-col divide-y divide-[var(--border)] h-full' : 'grid grid-cols-1 sm:grid-cols-2 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)]'}`}>
+      <button
+        type="button"
+        onClick={onViewAmmo}
+        className="flex-1 flex items-center justify-between gap-3 px-4 py-4 text-left hover:bg-[var(--well)]/60 transition-colors cursor-pointer"
+      >
+        <div>
+          <p className="recon-micro">01 / ROUNDS STORED</p>
+          <p className="font-mono text-2xl sm:text-[26px] font-bold tabular-nums text-[var(--fg)] leading-tight mt-1">
+            {totalRounds.toLocaleString()}
+          </p>
         </div>
-      )}
-      {stagedPacks.length > 0 && (
-        <div className="flex flex-col gap-3 mb-6">
-          {stagedPacks.map(p => (
-            <StagedHomeCard key={p.id} pack={p} ammoTypes={ammoTypes} hasActive={activeSession != null} onStart={onStartPack} onReview={onReviewPacks} />
-          ))}
+        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.04em] px-2.5 py-1 rounded-full bg-[var(--well)] text-[var(--muted)] shrink-0 tabular-nums">
+          {caliberCount} CAL
+        </span>
+      </button>
+      <button
+        type="button"
+        onClick={onViewWeapons}
+        className="flex-1 flex items-center justify-between gap-3 px-4 py-4 text-left hover:bg-[var(--well)]/60 transition-colors cursor-pointer"
+      >
+        <div>
+          <p className="recon-micro">02 / FIREARMS</p>
+          <p className="font-mono text-2xl sm:text-[26px] font-bold tabular-nums text-[var(--fg)] leading-tight mt-1">
+            {String(weapons.length).padStart(2, '0')}
+          </p>
         </div>
+        {maintenanceDue > 0 ? (
+          <span
+            title={`${maintenanceDue} maintenance due`}
+            aria-label={`${maintenanceDue} maintenance due`}
+            className="inline-flex items-center gap-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.04em] whitespace-nowrap text-[var(--danger)] bg-[var(--danger-soft)] rounded-full px-2.5 py-1 shrink-0 tabular-nums"
+          >
+            <span className="w-1.5 h-1.5 rounded-full bg-current" />
+            {maintenanceDue} DUE
+          </span>
+        ) : (
+          <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.04em] px-2.5 py-1 rounded-full bg-[var(--accent-soft)] text-[var(--accent)] shrink-0">
+            CLEAN
+          </span>
+        )}
+      </button>
+    </div>
+  )
+
+  const footerStrip = (
+    <div className={`grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border)] ${pastCount > 0 ? 'border-t border-[var(--border)]' : ''}`}>
+      {topWeapon ? (
+        <button
+          type="button"
+          onClick={() => onWeaponClick(topWeapon.id)}
+          className="w-full text-left p-3.5 hover:bg-[var(--well)]/60 transition-colors cursor-pointer min-w-0"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="recon-micro">TOP WEAPON</span>
+            <span className="text-[var(--subtle)] text-xs">›</span>
+          </div>
+          <p className="text-[13px] font-semibold text-[var(--fg)] truncate mt-1">{topWeapon.name}</p>
+          <p className="font-mono text-[10.5px] text-[var(--muted)] mt-0.5 tabular-nums">
+            {(totals[topWeapon.id] ?? 0).toLocaleString()} rds fired
+          </p>
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={onViewWeapons}
+          className="w-full text-left p-3.5 hover:bg-[var(--well)]/60 transition-colors cursor-pointer min-w-0"
+        >
+          <span className="recon-micro">TOP WEAPON</span>
+          <p className="text-[13px] font-semibold text-[var(--muted)] mt-1">None yet</p>
+          <p className="font-mono text-[10.5px] text-[var(--subtle)] mt-0.5">Add firearm ›</p>
+        </button>
       )}
 
-      <div className="grid grid-cols-2 gap-2 mb-3">
-        <button type="button" onClick={onViewAmmo}
-          className="flex flex-col items-center justify-center text-center rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 hover:border-neutral-400 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer">
-          <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Rounds</p>
-          <p className="text-2xl font-bold tabular-nums leading-none mt-1">{totalRounds >= 1000 ? `${(totalRounds / 1000).toFixed(1).replace(/\.0$/, '')}k` : `${totalRounds}`}</p>
-        </button>
-        <button type="button" onClick={onViewWeapons}
-          className="flex flex-col items-center justify-center text-center rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 hover:border-neutral-400 hover:shadow-sm active:scale-[0.98] transition-all cursor-pointer">
-          <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide">Guns</p>
-          <div className="flex items-center justify-center gap-2 mt-1">
-            <p className="text-2xl font-bold tabular-nums leading-none">{weapons.length}</p>
-            {maintenanceDue > 0 && (
-              <span
-                title={`${maintenanceDue} maintenance due`}
-                aria-label={`${maintenanceDue} maintenance due`}
-                className="inline-flex items-center gap-1 text-[11px] font-semibold leading-none whitespace-nowrap text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-950/50 border border-red-200 dark:border-red-900/80 rounded-full px-2 py-1"
-              >
-                <TabIcon name="alert" size={12} /> {maintenanceDue} due
-              </span>
-            )}
+      {topCaliber ? (
+        <button
+          type="button"
+          onClick={() => onCaliberClick(topCaliber)}
+          className="w-full text-left p-3.5 hover:bg-[var(--well)]/60 transition-colors cursor-pointer min-w-0"
+        >
+          <div className="flex items-center justify-between gap-2">
+            <span className="recon-micro">TOP CALIBER</span>
+            <span className="text-[var(--subtle)] text-xs">›</span>
           </div>
+          <p className="text-[13px] font-semibold text-[var(--fg)] truncate mt-1">{topCaliber.caliber}</p>
+          <p className="font-mono text-[10.5px] text-[var(--muted)] mt-0.5 tabular-nums">
+            {topCaliber.totalBalance.toLocaleString()} rds stored
+          </p>
         </button>
-      </div>
+      ) : (
+        <button
+          type="button"
+          onClick={onViewAmmo}
+          className="w-full text-left p-3.5 hover:bg-[var(--well)]/60 transition-colors cursor-pointer min-w-0"
+        >
+          <span className="recon-micro">TOP CALIBER</span>
+          <p className="text-[13px] font-semibold text-[var(--muted)] mt-1">None yet</p>
+          <p className="font-mono text-[10.5px] text-[var(--subtle)] mt-0.5">Add ammo ›</p>
+        </button>
+      )}
+
+      <LastBackupCell onOpen={onViewBackup} />
+    </div>
+  )
+
+  return (
+    <div className="anim-stagger-children space-y-3">
+      {hasHeroSession ? (
+        <div className="grid grid-cols-1 md:grid-cols-[1.35fr_1fr] gap-3 items-stretch">
+          <div className="flex flex-col gap-3">
+            {activeSession && (
+              <LiveRangeCard session={activeSession} onResume={onResume} />
+            )}
+            {stagedPacks.map(p => (
+              <StagedHomeCard key={p.id} pack={p} ammoTypes={ammoTypes} hasActive={activeSession != null} onStart={onStartPack} onReview={onReviewPacks} />
+            ))}
+          </div>
+          {kpiCard}
+        </div>
+      ) : (
+        kpiCard
+      )}
 
       <RangeActivityCard
         pastCount={pastCount}
@@ -10471,36 +10538,8 @@ function InventoryDashboard({ inventory, ammoTypes, weapons, totals, maintenance
         sessionDates={sessionDates}
         lastEnded={lastEnded}
         onViewRange={onViewRange}
+        footer={footerStrip}
       />
-
-      {(topWeapon || topCaliber) && (
-        <div className="grid grid-cols-2 gap-2 mt-3">
-          {topWeapon && (
-            <button type="button" onClick={() => onWeaponClick(topWeapon.id)}
-              className="text-left rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 hover:border-neutral-400 hover:shadow-sm transition-all cursor-pointer min-w-0">
-              <div className="flex items-center gap-1.5">
-                <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide truncate">Top weapon</p>
-                <span className="ml-auto text-neutral-300 dark:text-neutral-600 shrink-0">›</span>
-              </div>
-              <p className="text-base font-bold truncate mt-0.5">{topWeapon.name}</p>
-              <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-0.5 tabular-nums">{(totals[topWeapon.id] ?? 0).toLocaleString()} rds fired</p>
-            </button>
-          )}
-          {topCaliber && (
-            <button type="button" onClick={() => onCaliberClick(topCaliber)}
-              className="text-left rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 px-3 py-3 hover:border-neutral-400 hover:shadow-sm transition-all cursor-pointer min-w-0">
-              <div className="flex items-center gap-1.5">
-                <p className="text-[11px] text-neutral-400 dark:text-neutral-500 uppercase tracking-wide truncate">Top caliber</p>
-                <span className="ml-auto text-neutral-300 dark:text-neutral-600 shrink-0">›</span>
-              </div>
-              <p className="text-base font-bold truncate mt-0.5">{topCaliber.caliber}</p>
-              <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-0.5 tabular-nums">{topCaliber.totalBalance.toLocaleString()} rds stored</p>
-            </button>
-          )}
-        </div>
-      )}
-
-      <LastBackupWidget onOpen={onViewBackup} />
     </div>
   )
 }
@@ -12264,17 +12303,6 @@ function TabIcon({ name, size = 25 }: { name: 'home' | 'range' | 'play' | 'ammo'
   )
 }
 
-function TabButton({ active, icon, label, dot, onClick }: {
-  active: boolean; icon: 'home' | 'range' | 'ammo' | 'guns'; label: string; dot?: boolean; onClick: () => void
-}) {
-  return (
-    <button type="button" onClick={onClick} className={active ? 'on' : ''} aria-current={active ? 'page' : undefined}>
-      <span className="tab-ic"><span className="icn" aria-hidden="true"><TabIcon name={icon} /></span>{dot && <span className="tab-dot" aria-hidden="true" />}</span>
-      <span>{label}</span>
-    </button>
-  )
-}
-
 function BottomTabBar({ tab, activeSession, stagedCount, cleaningDue, onGo, onStart, onResume }: {
   tab: TabKey
   activeSession: RangeDaySession | null
@@ -12288,16 +12316,98 @@ function BottomTabBar({ tab, activeSession, stagedCount, cleaningDue, onGo, onSt
   const on = (k: TabKey) => tab === k || ((tab === 'backup' || tab === 'tools' || tab === 'vault' || tab === 'ranges') && k === 'home')
   const running = !!activeSession?.startedAt
   const staged = !activeSession && stagedCount > 0
+  const actionAria = running ? 'Resume range day' : staged ? 'Start staged range day' : 'Start range day'
+  const actionHandler = running ? onResume : onStart
+  const actionStateClass = (activeSession ? ' rec' : '') + (staged ? ' staged' : '')
+
+  const navItems: { key: TabKey; icon: 'home' | 'range' | 'ammo' | 'guns'; label: string; dot?: boolean }[] = [
+    { key: 'home', icon: 'home', label: 'Home' },
+    { key: 'range', icon: 'range', label: 'Range', dot: stagedCount > 0 },
+    { key: 'ammo', icon: 'ammo', label: 'Ammo' },
+    { key: 'guns', icon: 'guns', label: 'Guns', dot: cleaningDue > 0 },
+  ]
+
   return (
     <nav id="tabbar" aria-label="Primary">
-      <TabButton active={on('home')} icon="home" label="Home" onClick={() => onGo('home')} />
-      <TabButton active={on('range')} icon="range" label="Range" dot={stagedCount > 0} onClick={() => onGo('range')} />
-      <button type="button" className={'start' + (activeSession ? ' rec' : '') + (staged ? ' staged' : '')} onClick={running ? onResume : onStart} aria-label={running ? 'Resume range day' : staged ? 'Start staged range day' : 'Start range day'}>
-        <span className="cir"><span className="icn" aria-hidden="true"><TabIcon name="play" /></span></span>
-        <span>{activeSession ? 'Resume' : 'Start'}</span>
-      </button>
-      <TabButton active={on('ammo')} icon="ammo" label="Ammo" onClick={() => onGo('ammo')} />
-      <TabButton active={on('guns')} icon="guns" label="Guns" dot={cleaningDue > 0} onClick={() => onGo('guns')} />
+      {/* Mobile (< 768px): Dynamic Island */}
+      <div className="nav-island">
+        {navItems.map(item => {
+          const active = on(item.key)
+          return (
+            <button
+              key={item.key}
+              type="button"
+              onClick={() => onGo(item.key)}
+              className={`isl-btn${active ? ' on' : ''}`}
+              aria-current={active ? 'page' : undefined}
+              aria-label={item.label}
+            >
+              <span className="tab-ic">
+                <span className="icn" aria-hidden="true"><TabIcon name={item.icon} size={17} /></span>
+                {item.dot && <span className="tab-dot" aria-hidden="true" />}
+              </span>
+              <span className="tab-label">{item.label}</span>
+            </button>
+          )
+        })}
+        <span className="isl-sep" aria-hidden="true" />
+        <button
+          type="button"
+          className={`isl-start${actionStateClass}`}
+          onClick={actionHandler}
+          aria-label={actionAria}
+        >
+          <span className="icn" aria-hidden="true"><TabIcon name="play" size={14} /></span>
+          <span>
+            {running && activeSession?.startedAt ? (
+              <TabElapsed start={activeSession.startedAt} />
+            ) : activeSession ? (
+              'Resume'
+            ) : (
+              'Start'
+            )}
+          </span>
+        </button>
+      </div>
+
+      {/* Desktop / iPad (>= 768px): Glass Split */}
+      <div className="nav-glass-split">
+        <div className="glass-capsule">
+          {navItems.map(item => {
+            const active = on(item.key)
+            return (
+              <button
+                key={item.key}
+                type="button"
+                onClick={() => onGo(item.key)}
+                className={`gc-btn${active ? ' on' : ''}`}
+                aria-current={active ? 'page' : undefined}
+              >
+                <span className="tab-ic">
+                  <span className="icn" aria-hidden="true"><TabIcon name={item.icon} size={16} /></span>
+                  {item.dot && <span className="tab-dot" aria-hidden="true" />}
+                </span>
+                <span>{item.label}</span>
+              </button>
+            )
+          })}
+        </div>
+        <button
+          type="button"
+          className={`glass-orb${actionStateClass}`}
+          onClick={actionHandler}
+          aria-label={actionAria}
+          title={actionAria}
+        >
+          <span className="icn" aria-hidden="true"><TabIcon name="play" size={16} /></span>
+          {running && activeSession?.startedAt && (
+            <TabElapsed start={activeSession.startedAt} />
+          )}
+          {staged && (
+            <span className="orb-badge" aria-hidden="true">{stagedCount}</span>
+          )}
+        </button>
+      </div>
     </nav>
   )
 }
@@ -12622,10 +12732,19 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
     [weapons, weaponTotals, weaponMaintenance],
   )
 
+  const totalAmmoRounds = useMemo(
+    () => inventory.reduce((sum, i) => sum + i.balance, 0),
+    [inventory],
+  )
+  const maxAmmoGroupBalance = useMemo(
+    () => Math.max(500, ...ammoGroups.map(g => g.totalBalance)),
+    [ammoGroups],
+  )
+
   return (
-    <div className="min-h-screen bg-neutral-50 dark:bg-neutral-950">
-      <header className="border-b border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 sticky top-0 z-10">
-        <div className="mx-auto max-w-6xl flex items-center justify-between px-6 h-16">
+    <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
+      <header className="border-b border-[var(--border)] bg-[var(--glass)] backdrop-blur-md sticky top-0 z-10">
+        <div className="mx-auto max-w-6xl flex items-center justify-between px-4 sm:px-6 h-14 sm:h-16">
           <button
             type="button"
             onClick={() => {
@@ -12633,54 +12752,59 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
               go({ tab: 'home', caliber: null, weaponId: null, ammoId: null })
               window.scrollTo({ top: 0, behavior: 'smooth' })
             }}
-            className="text-xl font-bold tracking-tight cursor-pointer hover:opacity-75 active:scale-[0.98] transition-[opacity,transform]"
+            className="flex items-center gap-2 text-lg sm:text-xl font-bold tracking-tight text-[var(--fg)] cursor-pointer hover:opacity-80 active:scale-[0.98] transition-[opacity,transform]"
             aria-label="Go to Home"
           >
-            ay-armory
+            <span className="h-2 w-2 rounded-full bg-[var(--accent)]" aria-hidden="true" />
+            <span>ay-armory</span>
           </button>
-          <div className="flex items-center gap-2">
-            <span className="text-sm text-neutral-500 dark:text-neutral-400 hidden sm:inline">{user.email}</span>
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            <span className="text-xs font-mono text-[var(--muted)] hidden md:inline mr-1">{user.email}</span>
             <button onClick={() => go({ tab: 'tools', caliber: null, weaponId: null, ammoId: null })} title="Training & Armory Tools"
-              className={`h-9 px-3 rounded-lg border text-sm font-semibold cursor-pointer transition-colors ${
+              className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-full border font-mono text-[11px] font-semibold uppercase tracking-[0.03em] cursor-pointer transition-colors ${
                 tab === 'tools'
-                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900'
-                  : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-800'
+                  ? 'border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--well)]'
               }`}>
               Tools
             </button>
             <button onClick={() => setShowPpr(true)} title="PPR calculator"
-              className="h-9 px-3 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-sm font-semibold text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer transition-colors">
+              className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-full border border-[var(--border)] bg-[var(--card)] font-mono text-[11px] font-semibold uppercase tracking-[0.03em] text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--well)] cursor-pointer transition-colors">
               PPR
             </button>
             <button onClick={() => go({ tab: 'backup', caliber: null, weaponId: null, ammoId: null })} title="Backup & Restore"
-              className={`h-9 px-3 rounded-lg border text-sm font-semibold cursor-pointer transition-colors ${
+              className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-full border font-mono text-[11px] font-semibold uppercase tracking-[0.03em] cursor-pointer transition-colors ${
                 tab === 'backup'
-                  ? 'border-neutral-900 bg-neutral-900 text-white dark:border-white dark:bg-white dark:text-neutral-900'
-                  : 'border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-800'
+                  ? 'border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)]'
+                  : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--well)]'
               }`}>
               Backup
             </button>
             <button onClick={onToggleTheme} title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
-              className="w-9 h-9 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 text-neutral-600 dark:text-neutral-400 hover:bg-neutral-50 dark:hover:bg-neutral-800 cursor-pointer transition-colors flex items-center justify-center">
+              aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+              className="w-8 h-8 sm:w-9 sm:h-9 rounded-full border border-[var(--border)] bg-[var(--card)] text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--well)] cursor-pointer transition-colors flex items-center justify-center">
               {theme === 'dark' ? (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.9 4.9l1.4 1.4m11.4 11.4 1.4 1.4M2 12h2m16 0h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" /></svg>
               ) : (
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M21.75 13.1A9.5 9.5 0 1 1 10.9 2.25a7.5 7.5 0 0 0 10.85 10.85Z" /></svg>
+                <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><path d="M21.75 13.1A9.5 9.5 0 1 1 10.9 2.25a7.5 7.5 0 0 0 10.85 10.85Z" /></svg>
               )}
             </button>
             <button onClick={onLogout}
-              className="h-9 text-sm font-medium px-4 rounded-lg bg-neutral-900 text-white dark:bg-white dark:text-neutral-900 cursor-pointer hover:opacity-85 transition-opacity">
+              className="h-8 sm:h-9 font-mono text-[11px] font-semibold uppercase tracking-[0.03em] px-3 sm:px-3.5 rounded-full bg-[var(--fg)] text-[var(--bg)] cursor-pointer hover:opacity-85 transition-opacity">
               Logout
             </button>
           </div>
         </div>
       </header>
 
-      <main className="mx-auto max-w-6xl px-6 pt-8 pb-32">
+      <main className="mx-auto max-w-6xl px-4 sm:px-6 pt-6 sm:pt-8 pb-32">
         {tab === 'home' && viewingWeaponId == null && viewingCaliberName == null && (
-          <h2 className="text-2xl font-semibold text-neutral-900 dark:text-neutral-100 mb-6">
-            Welcome{user.firstName ? `, ${user.firstName}` : ''}
-          </h2>
+          <div className="mb-5">
+            <p className="recon-micro mb-1">AY-ARMORY · 01 // OVERVIEW</p>
+            <h2 className="text-2xl font-bold tracking-tight text-[var(--fg)]">
+              Welcome{user.firstName ? `, ${user.firstName}` : ''}
+            </h2>
+          </div>
         )}
 
         {recapPackId != null && (
@@ -12780,11 +12904,19 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
             </div>
           ) : (
             <div key="ammo" className="anim-stagger-children">
-              <div className="flex items-center justify-between mb-4">
-                <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide">Your Ammo</h3>
+              <div className="flex flex-wrap items-end justify-between gap-3 mb-4">
+                <div>
+                  <p className="recon-micro mb-1">03 // INVENTORY</p>
+                  <div className="flex items-center gap-2.5">
+                    <h2 className="text-2xl font-bold tracking-tight text-[var(--fg)]">Ammunition</h2>
+                    <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.04em] px-2.5 py-0.5 rounded-full bg-[var(--well)] text-[var(--muted)] tabular-nums">
+                      {totalAmmoRounds.toLocaleString()} RDS
+                    </span>
+                  </div>
+                </div>
                 <button
                   onClick={() => setActiveAction(activeAction === 'acquire' ? null : 'acquire')}
-                  className="text-sm px-3 py-1.5 bg-black text-white rounded-lg cursor-pointer hover:opacity-80"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)] text-[var(--accent-fg)] px-4 py-2 font-mono text-[11px] font-bold uppercase tracking-[0.04em] cursor-pointer hover:opacity-90 active:scale-[0.98] transition"
                 >
                   + Add Ammo
                 </button>
@@ -12800,18 +12932,18 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
                 </div>
               )}
               {inventoryLoading ? (
-                <div className="grid grid-cols-2 md:grid-cols-3 gap-4" aria-label="Loading inventory">
-                  <div className="h-36 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
-                  <div className="h-36 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse" />
-                  <div className="h-36 rounded-xl bg-neutral-200/70 dark:bg-neutral-800/70 animate-pulse hidden md:block" />
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3" aria-label="Loading inventory">
+                  <div className="h-36 rounded-2xl bg-[var(--card)] border border-[var(--border)] animate-pulse" />
+                  <div className="h-36 rounded-2xl bg-[var(--card)] border border-[var(--border)] animate-pulse" />
+                  <div className="h-36 rounded-2xl bg-[var(--card)] border border-[var(--border)] animate-pulse hidden lg:block" />
                 </div>
               ) : inventory.length === 0 ? (
                 <>
-                  <div className="rounded-xl border border-dashed border-neutral-300 dark:border-neutral-600 p-10 text-center">
-                    <p className="text-neutral-500 dark:text-neutral-400 mb-4">No ammo types yet — add some to get started.</p>
+                  <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] p-10 text-center">
+                    <p className="text-[var(--muted)] mb-4">No ammo types yet — add some to get started.</p>
                     <button
                       onClick={() => setActiveAction(activeAction === 'new-type' ? null : 'new-type')}
-                      className={`text-sm px-4 py-2 rounded-lg transition-opacity cursor-pointer ${activeAction === 'new-type' ? 'bg-neutral-600 text-white' : 'bg-black text-white hover:opacity-80'}`}
+                      className={`rounded-full font-mono text-[11px] font-bold uppercase tracking-[0.04em] px-4 py-2 transition-opacity cursor-pointer ${activeAction === 'new-type' ? 'bg-[var(--well)] text-[var(--fg)] border border-[var(--border)]' : 'bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90'}`}
                     >
                       {activeAction === 'new-type' ? 'Cancel' : '+ New Ammo Type'}
                     </button>
@@ -12824,10 +12956,10 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
                 </>
               ) : (
                 <>
-                  <div className="mb-4 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-3 shadow-sm">
+                  <div className="mb-4 rounded-2xl border border-[var(--border)] bg-[var(--card)] p-3">
                     <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                       <div className="relative min-w-0 flex-1">
-                        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-neutral-400 dark:text-neutral-500">
+                        <span className="pointer-events-none absolute inset-y-0 left-3 flex items-center text-[var(--subtle)]">
                           <SearchIcon />
                         </span>
                         <input
@@ -12835,13 +12967,13 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
                           value={ammoSearch}
                           onChange={e => setAmmoSearch(e.target.value)}
                           placeholder="Search caliber, type, brand, grain"
-                          className="w-full rounded-lg border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 py-2 pl-9 pr-3 text-sm text-neutral-900 dark:text-neutral-100 placeholder:text-neutral-400 dark:placeholder:text-neutral-500 focus:outline-none focus:ring-2 focus:ring-neutral-300 dark:focus:ring-neutral-600"
+                          className="w-full rounded-lg border border-[var(--border)] bg-[var(--well)] py-2 pl-9 pr-3 text-sm text-[var(--fg)] placeholder:text-[var(--subtle)] focus:outline-none focus:ring-1 focus:ring-[var(--accent)]"
                         />
                       </div>
                       <ViewToggle value={ammoView} onChange={setAmmoView} />
                     </div>
                     <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-center">
-                      <div className="inline-flex flex-wrap items-center gap-1 rounded-lg border border-neutral-200 dark:border-neutral-700 bg-neutral-50 dark:bg-neutral-800/60 p-0.5" role="group" aria-label="Stock status">
+                      <div className="inline-flex flex-wrap items-center gap-0.5 rounded-full border border-[var(--border)] bg-[var(--well)] p-0.5" role="group" aria-label="Stock status">
                         {(['all', 'in', 'low', 'empty'] as const).map(status => {
                           const active = ammoStock === status
                           return (
@@ -12850,7 +12982,7 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
                               type="button"
                               aria-pressed={active}
                               onClick={() => setAmmoStock(status)}
-                              className={`px-2.5 py-1 text-xs font-medium rounded-md cursor-pointer transition-colors ${active ? 'bg-white dark:bg-neutral-900 text-neutral-900 dark:text-neutral-100 shadow-sm' : 'text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200'}`}
+                              className={`px-2.5 py-1 font-mono text-[10.5px] font-semibold uppercase tracking-[0.03em] rounded-full cursor-pointer transition-colors ${active ? 'bg-[var(--card)] text-[var(--fg)]' : 'text-[var(--muted)] hover:text-[var(--fg)]'}`}
                             >
                               {status === 'all' ? 'All' : status === 'in' ? 'In Stock' : status === 'low' ? 'Low' : 'Empty'}
                             </button>
@@ -12876,102 +13008,157 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
                   </div>
 
                   {filteredAmmoGroups.length === 0 ? (
-                    <div className="rounded-xl border border-dashed border-neutral-300 dark:border-neutral-600 p-10 text-center">
-                      <p className="mb-4 text-sm text-neutral-500 dark:text-neutral-400">No ammo matches your filters.</p>
-                      <button onClick={clearAmmoFilters} className="text-sm px-4 py-2 rounded-lg bg-black text-white hover:opacity-80 transition-opacity cursor-pointer">
+                    <div className="rounded-2xl border border-dashed border-[var(--border)] bg-[var(--card)] p-10 text-center">
+                      <p className="mb-4 text-sm text-[var(--muted)]">No ammo matches your filters.</p>
+                      <button onClick={clearAmmoFilters} className="rounded-full font-mono text-[11px] font-bold uppercase tracking-[0.04em] px-4 py-2 bg-[var(--accent)] text-[var(--accent-fg)] hover:opacity-90 transition-opacity cursor-pointer">
                         Clear filters
                       </button>
                     </div>
                   ) : ammoView === 'list' ? (
-                    <div className="overflow-hidden rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm">
-                      <div className="divide-y divide-neutral-200 dark:divide-neutral-800">
+                    <div className="overflow-hidden rounded-2xl border border-[var(--border)] bg-[var(--card)]">
+                      <div className="divide-y divide-[var(--border)]">
                         {filteredAmmoGroups.map(group => {
                           const brands = [...new Set(group.items.map(i => i.brand).filter((b): b is string => !!b))]
                           const grains = [...new Set(group.items.map(i => i.grain).filter((g): g is number => g != null))]
                           const previewParts: string[] = []
-                          if (brands.length > 0) previewParts.push(brands.slice(0, 2).join(', ') + (brands.length > 2 ? ` +${brands.length - 2}` : ''))
+                          if (brands.length > 0) previewParts.push(brands.slice(0, 3).join(' · ') + (brands.length > 3 ? ` +${brands.length - 3}` : ''))
                           if (grains.length > 0) previewParts.push(grains.slice(0, 3).map(g => `${g}gr`).join(', ') + (grains.length > 3 ? '…' : ''))
+                          const isEmpty = group.totalBalance <= 0
+                          const isLow = !isEmpty && group.totalBalance < 200
+                          const pct = isEmpty ? 0 : Math.min(100, Math.max(6, Math.round((group.totalBalance / maxAmmoGroupBalance) * 100)))
+                          const barTone = isEmpty ? 'bg-[var(--danger)]' : isLow ? 'bg-[var(--warn)]' : 'bg-[var(--accent)]'
                           return (
                             <button
                               key={group.caliber}
                               type="button"
                               onClick={() => go({ caliber: group.caliber })}
-                              className="flex w-full items-center gap-3 px-4 py-3 text-left transition-colors hover:bg-neutral-50 dark:hover:bg-neutral-800/60 cursor-pointer focus:outline-none focus-visible:bg-neutral-50 dark:focus-visible:bg-neutral-800/60"
+                              className="block w-full px-4 py-3.5 text-left transition-colors hover:bg-[var(--well)]/60 cursor-pointer focus:outline-none focus-visible:bg-[var(--well)]/60"
                             >
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-semibold text-neutral-900 dark:text-neutral-100">{group.caliber}</p>
-                                <p className="mt-0.5 truncate text-xs text-neutral-400 dark:text-neutral-500">
-                                  {group.items.length} type{group.items.length !== 1 ? 's' : ''}
-                                  {previewParts.length > 0 ? ` · ${previewParts.join(' · ')}` : ''}
-                                </p>
+                              <div className="flex items-baseline justify-between gap-3">
+                                <div className="flex items-center gap-2 min-w-0 flex-wrap">
+                                  <span className="truncate text-[15px] font-bold text-[var(--fg)]">{group.caliber}</span>
+                                  <span className="recon-micro shrink-0">
+                                    {String(group.items.length).padStart(2, '0')} {group.items.length === 1 ? 'TYPE' : 'TYPES'}
+                                  </span>
+                                  {isEmpty && (
+                                    <span className="font-mono text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-[var(--danger-soft)] text-[var(--danger)]">
+                                      EMPTY
+                                    </span>
+                                  )}
+                                  {isLow && (
+                                    <span className="font-mono text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-[var(--warn-soft)] text-[var(--warn)]">
+                                      LOW
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="shrink-0 font-mono text-lg font-bold leading-tight tabular-nums text-[var(--fg)]">
+                                  {group.totalBalance.toLocaleString()}{' '}
+                                  <span className="text-[10.5px] font-medium text-[var(--muted)]">RDS</span>
+                                </div>
                               </div>
-                              <div className="shrink-0 text-right">
-                                <p className={`text-lg font-bold leading-tight tabular-nums ${balanceColor(group.totalBalance)}`}>
-                                  {group.totalBalance.toLocaleString()}
-                                </p>
-                                <p className="text-[11px] text-neutral-400 dark:text-neutral-500">rounds</p>
+                              <div className="mt-2 h-[5px] rounded-full bg-[var(--well)] overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-[width] duration-300 ${barTone}`}
+                                  style={{ width: `${pct}%` }}
+                                />
                               </div>
-                              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4 shrink-0 text-neutral-300 dark:text-neutral-600" aria-hidden="true">
-                                <path d="m9 6 6 6-6 6" />
-                              </svg>
+                              <div className="mt-1.5 flex items-center justify-between gap-2">
+                                <span className="truncate text-[11px] text-[var(--muted)]">
+                                  {previewParts.length > 0 ? previewParts.join(' · ') : 'Tap for caliber details'}
+                                </span>
+                                <span className="recon-micro shrink-0">DETAILS ›</span>
+                              </div>
                             </button>
                           )
                         })}
                       </div>
                     </div>
                   ) : (
-                    <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
-                      {filteredAmmoGroups.map(group => (
-                        <div key={group.caliber} className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 shadow-sm overflow-hidden flex flex-col">
-                          <button
-                            onClick={() => go({ caliber: group.caliber })}
-                            className="flex-1 p-5 text-left hover:bg-neutral-50 dark:hover:bg-neutral-800 transition-colors cursor-pointer"
-                          >
-                            <div className="flex items-start justify-between mb-1">
-                              <p className="text-lg font-bold text-neutral-900 dark:text-neutral-100">{group.caliber}</p>
-                              <span className="ml-2 shrink-0 text-xs bg-neutral-100 dark:bg-neutral-800 text-neutral-500 dark:text-neutral-400 px-2 py-0.5 rounded-full">
-                                {group.items.length} type{group.items.length !== 1 ? 's' : ''}
-                              </span>
-                            </div>
-                            <p className={`text-3xl font-bold mt-2 ${balanceColor(group.totalBalance)}`}>
-                              {group.totalBalance.toLocaleString()}
-                            </p>
-                            <p className="text-xs text-neutral-400 dark:text-neutral-500 mt-1">rounds · tap for details</p>
-                          </button>
-                          <div className="flex gap-2 px-3 py-3 border-t border-neutral-100 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-800">
+                    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                      {filteredAmmoGroups.map(group => {
+                        const brands = [...new Set(group.items.map(i => i.brand).filter((b): b is string => !!b))]
+                        const grains = [...new Set(group.items.map(i => i.grain).filter((g): g is number => g != null))]
+                        const previewParts: string[] = []
+                        if (brands.length > 0) previewParts.push(brands.slice(0, 2).join(' · ') + (brands.length > 2 ? ` +${brands.length - 2}` : ''))
+                        if (grains.length > 0) previewParts.push(grains.slice(0, 3).map(g => `${g}gr`).join(', '))
+                        const isEmpty = group.totalBalance <= 0
+                        const isLow = !isEmpty && group.totalBalance < 200
+                        const pct = isEmpty ? 0 : Math.min(100, Math.max(6, Math.round((group.totalBalance / maxAmmoGroupBalance) * 100)))
+                        const barTone = isEmpty ? 'bg-[var(--danger)]' : isLow ? 'bg-[var(--warn)]' : 'bg-[var(--accent)]'
+                        return (
+                          <div key={group.caliber} className="rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-hidden flex flex-col hover:border-[var(--subtle)] transition-colors">
                             <button
-                              onClick={() => setActiveAction('adjust')}
-                              className="flex-1 text-xs px-2 py-1.5 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg hover:border-neutral-400 cursor-pointer"
-                            >
-                              Adjust
-                            </button>
-                            <button
+                              type="button"
                               onClick={() => go({ caliber: group.caliber })}
-                              className="flex-1 text-xs px-2 py-1.5 bg-white dark:bg-neutral-900 border border-neutral-200 dark:border-neutral-700 rounded-lg hover:border-neutral-400 cursor-pointer"
+                              className="flex-1 p-4 text-left hover:bg-[var(--well)]/40 transition-colors cursor-pointer"
                             >
-                              History
+                              <div className="flex items-center justify-between gap-2">
+                                <p className="text-[15px] font-bold text-[var(--fg)] truncate">{group.caliber}</p>
+                                {isEmpty ? (
+                                  <span className="shrink-0 font-mono text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-[var(--danger-soft)] text-[var(--danger)]">
+                                    EMPTY
+                                  </span>
+                                ) : isLow ? (
+                                  <span className="shrink-0 font-mono text-[10px] font-semibold uppercase px-2 py-0.5 rounded-full bg-[var(--warn-soft)] text-[var(--warn)]">
+                                    LOW
+                                  </span>
+                                ) : (
+                                  <span className="recon-micro shrink-0">
+                                    {String(group.items.length).padStart(2, '0')} {group.items.length === 1 ? 'TYPE' : 'TYPES'}
+                                  </span>
+                                )}
+                              </div>
+                              <p className="font-mono text-2xl font-bold tabular-nums text-[var(--fg)] mt-2.5">
+                                {group.totalBalance.toLocaleString()}{' '}
+                                <span className="text-[10.5px] font-medium text-[var(--muted)]">RDS</span>
+                              </p>
+                              <div className="mt-2.5 h-[5px] rounded-full bg-[var(--well)] overflow-hidden">
+                                <div
+                                  className={`h-full rounded-full transition-[width] duration-300 ${barTone}`}
+                                  style={{ width: `${pct}%` }}
+                                />
+                              </div>
+                              <p className="text-[11px] text-[var(--muted)] truncate mt-2">
+                                {previewParts.length > 0 ? previewParts.join(' · ') : 'Tap for caliber details'}
+                              </p>
                             </button>
+                            <div className="flex border-t border-[var(--border)] divide-x divide-[var(--border)]">
+                              <button
+                                type="button"
+                                onClick={() => setActiveAction('adjust')}
+                                className="flex-1 py-2.5 px-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--muted)] hover:bg-[var(--well)] hover:text-[var(--fg)] transition-colors cursor-pointer"
+                              >
+                                Adjust
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => go({ caliber: group.caliber })}
+                                className="flex-1 py-2.5 px-2 font-mono text-[10.5px] font-semibold uppercase tracking-[0.04em] text-[var(--muted)] hover:bg-[var(--well)] hover:text-[var(--fg)] transition-colors cursor-pointer"
+                              >
+                                History
+                              </button>
+                            </div>
                           </div>
-                        </div>
-                      ))}
+                        )
+                      })}
                     </div>
                   )}
-                  <div className="flex flex-wrap gap-2 mt-6">
+                  <div className="flex flex-wrap gap-2 mt-5">
                     <button
                       onClick={() => setActiveAction(activeAction === 'expend' ? null : 'expend')}
-                      className={`px-3 py-1.5 rounded-lg text-xs border cursor-pointer transition-colors ${activeAction === 'expend' ? 'bg-black text-white border-black' : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-neutral-400'}`}
+                      className={`px-3 py-1.5 rounded-full font-mono text-[10.5px] font-semibold uppercase tracking-[0.04em] border cursor-pointer transition-colors ${activeAction === 'expend' ? 'bg-[var(--fg)] text-[var(--bg)] border-[var(--fg)]' : 'bg-[var(--card)] text-[var(--muted)] border-[var(--border)] hover:text-[var(--fg)] hover:bg-[var(--well)]'}`}
                     >
                       - Expend
                     </button>
                     <button
                       onClick={() => setActiveAction(activeAction === 'adjust' ? null : 'adjust')}
-                      className={`px-3 py-1.5 rounded-lg text-xs border cursor-pointer transition-colors ${activeAction === 'adjust' ? 'bg-black text-white border-black' : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-neutral-400'}`}
+                      className={`px-3 py-1.5 rounded-full font-mono text-[10.5px] font-semibold uppercase tracking-[0.04em] border cursor-pointer transition-colors ${activeAction === 'adjust' ? 'bg-[var(--fg)] text-[var(--bg)] border-[var(--fg)]' : 'bg-[var(--card)] text-[var(--muted)] border-[var(--border)] hover:text-[var(--fg)] hover:bg-[var(--well)]'}`}
                     >
                       Adjust
                     </button>
                     <button
                       onClick={() => setActiveAction(activeAction === 'new-type' ? null : 'new-type')}
-                      className={`px-3 py-1.5 rounded-lg text-xs border cursor-pointer transition-colors ${activeAction === 'new-type' ? 'bg-black text-white border-black' : 'bg-white dark:bg-neutral-900 text-neutral-700 dark:text-neutral-300 border-neutral-200 dark:border-neutral-700 hover:border-neutral-400'}`}
+                      className={`px-3 py-1.5 rounded-full font-mono text-[10.5px] font-semibold uppercase tracking-[0.04em] border cursor-pointer transition-colors ${activeAction === 'new-type' ? 'bg-[var(--fg)] text-[var(--bg)] border-[var(--fg)]' : 'bg-[var(--card)] text-[var(--muted)] border-[var(--border)] hover:text-[var(--fg)] hover:bg-[var(--well)]'}`}
                     >
                       + New Type
                     </button>
@@ -12982,8 +13169,8 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
                     </QuickForm>
                   )}
                   {activeAction === 'expend' && ammoTypes.length === 0 && (
-                    <div className="rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900 p-5 mt-4">
-                      <p className="text-sm text-neutral-500 dark:text-neutral-400">Create an ammo type first.</p>
+                    <div className="rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 mt-4">
+                      <p className="text-sm text-[var(--muted)]">Create an ammo type first.</p>
                     </div>
                   )}
                   {activeAction === 'adjust' && ammoTypes.length > 0 && (
@@ -12996,12 +13183,12 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
                       <NewTypeForm onSuccess={handleActionSuccess} onClose={() => setActiveAction(null)} />
                     </QuickForm>
                   )}
-                  <details className="mt-8 rounded-xl border border-neutral-200 dark:border-neutral-700 bg-white dark:bg-neutral-900">
-                    <summary className="px-4 py-3 text-sm font-medium cursor-pointer list-none flex items-center justify-between">
+                  <details className="mt-6 rounded-2xl border border-[var(--border)] bg-[var(--card)] overflow-hidden">
+                    <summary className="px-4 py-3 font-mono text-xs font-semibold uppercase tracking-[0.04em] text-[var(--fg)] cursor-pointer list-none flex items-center justify-between hover:bg-[var(--well)]/50 transition-colors">
                       <span>Manage types · {ammoTypes.length}</span>
-                      <span className="text-neutral-400">›</span>
+                      <span className="text-[var(--subtle)]">›</span>
                     </summary>
-                    <div className="px-4 pb-4 border-t border-neutral-100 dark:border-neutral-800 pt-4">
+                    <div className="px-4 pb-4 border-t border-[var(--border)] pt-4">
                       <AmmoTypeManager ammoTypes={ammoTypes} onRefresh={loadInventory} />
                     </div>
                   </details>
