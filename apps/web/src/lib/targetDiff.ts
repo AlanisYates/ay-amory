@@ -460,13 +460,20 @@ function detectPaperQuad(cv: CV, rgba: CV): [Point2D, Point2D, Point2D, Point2D]
   }
 }
 
+const BLUE_TAPE_PAD_X = 0.045
+const BLUE_TAPE_PAD_Y = 0.03
+
 function warpQuadToRect(
   cv: CV,
   src: CV,
   quad: [Point2D, Point2D, Point2D, Point2D],
   outW: number,
   outH: number,
+  padXFrac = 0,
+  padYFrac = 0,
 ) {
+  const padX = outW * padXFrac
+  const padY = outH * padYFrac
   const srcPts = cv.matFromArray(4, 1, cv.CV_32FC2, [
     quad[0].x, quad[0].y,
     quad[1].x, quad[1].y,
@@ -474,10 +481,10 @@ function warpQuadToRect(
     quad[3].x, quad[3].y,
   ])
   const dstPts = cv.matFromArray(4, 1, cv.CV_32FC2, [
-    0, 0,
-    outW - 1, 0,
-    outW - 1, outH - 1,
-    0, outH - 1,
+    padX, padY,
+    outW - 1 - padX, padY,
+    outW - 1 - padX, outH - 1 - padY,
+    padX, outH - 1 - padY,
   ])
   const H = cv.getPerspectiveTransform(srcPts, dstPts)
   const warped = new cv.Mat()
@@ -813,9 +820,13 @@ export async function prepareBaseline(rawImage: ImageData, canonicalWidth = 850)
     if (quad) {
       const wAvg = (dist(quad[0], quad[1]) + dist(quad[3], quad[2])) / 2
       const hAvg = (dist(quad[0], quad[3]) + dist(quad[1], quad[2])) / 2
+      const padXFrac = blueQuad ? BLUE_TAPE_PAD_X : 0
+      const padYFrac = blueQuad ? BLUE_TAPE_PAD_Y : 0
       const outW = canonicalWidth
-      const outH = Math.round(outW * (hAvg / Math.max(1, wAvg)))
-      const warped = warpQuadToRect(cv, src, quad, outW, outH)
+      const innerW = outW * (1 - 2 * padXFrac)
+      const innerH = innerW * (hAvg / Math.max(1, wAvg))
+      const outH = Math.round(innerH / (1 - 2 * padYFrac))
+      const warped = warpQuadToRect(cv, src, quad, outW, outH, padXFrac, padYFrac)
       const canonicalImage = matToImageData(cv, warped)
       warped.delete()
       return {
@@ -903,7 +914,15 @@ export async function alignAndDiffString(
         // Skip rotations that would squish portrait into landscape or vice versa
         if (Math.abs(candAr - targetAr) / targetAr > 0.25) continue
 
-        const cand = warpQuadToRect(cv, currSmall, rotQuad, outW, outH)
+        const cand = warpQuadToRect(
+          cv,
+          currSmall,
+          rotQuad,
+          outW,
+          outH,
+          blueQuad ? BLUE_TAPE_PAD_X : 0,
+          blueQuad ? BLUE_TAPE_PAD_Y : 0,
+        )
         const rawScore = computeAlignmentScore(cv, refNorm, cand)
         // Small tie-breaker for upright (shift=0) on symmetric 4-bullseye targets
         const score = rawScore + (shift === 0 ? 0.03 : 0)
@@ -922,9 +941,13 @@ export async function alignAndDiffString(
         alignedMat = bestMat
         alignmentMethod = quadLabel
 
-        // ORB refinement on top of quad: try against both prevMat and clean baseMat, pick whichever aligns tighter
-        const refPrev = tryOrbAlign(cv, prevMat, alignedMat, 0.12, options.rois)
-        const refBase = tryOrbAlign(cv, baseMat, alignedMat, 0.12, options.rois)
+        // ORB refinement on top of quad:
+        // When blue tape already locked all 4 corners, match only against the clean baseline (baseMat) with a
+        // tight 2.5% corner-shift cap so dense bullet-hole clusters in prevMat never skew an opposite corner.
+        const orbMaxShift = blueQuad ? 0.025 : 0.12
+        const minScoreGain = blueQuad ? 0.003 : -0.01
+        const refPrev = blueQuad ? null : tryOrbAlign(cv, prevMat, alignedMat, orbMaxShift, options.rois)
+        const refBase = tryOrbAlign(cv, baseMat, alignedMat, orbMaxShift, options.rois)
         let bestRef: { warped: CV; score: number } | null = null
         if (refPrev) {
           const s = computeAlignmentScore(cv, refNorm, refPrev.warped)
@@ -939,7 +962,7 @@ export async function alignAndDiffString(
             refBase.warped.delete()
           }
         }
-        if (bestRef && bestRef.score >= bestRawScore - 0.01) {
+        if (bestRef && bestRef.score >= bestRawScore + minScoreGain) {
           alignedMat.delete()
           alignedMat = bestRef.warped
           alignmentMethod = `${quadLabel}+orb`
@@ -1000,7 +1023,7 @@ export async function alignAndDiffString(
       const eccWarped = tryEccRefine(cv, prevMat, alignedMat, options.rois)
       if (eccWarped) {
         const postScore = computeAlignmentScore(cv, refNorm, eccWarped)
-        if (postScore > preScore + 0.005) {
+        if (postScore > preScore + 0.001) {
           alignedMat.delete()
           alignedMat = eccWarped
           alignmentMethod = `${alignmentMethod}+ecc`
@@ -1060,6 +1083,105 @@ export async function rediffAlignedPair(
   }
 }
 
+interface RawHoleCandidate {
+  cx: number
+  cy: number
+  r: number
+  area: number
+  score: number
+}
+
+/**
+ * Attempt to split a merged/touching cluster blob (area > ~220 px^2) into individual bullet-hole
+ * peaks via Euclidean distance transform + local-maxima suppression.
+ * Returns null if the blob has only 0-1 distinct peaks (e.g. a single torn or stacked hole).
+ */
+function splitMergedBlob(
+  cv: CV,
+  cleanBin: CV,
+  contour: CV,
+  rect: { x: number; y: number; width: number; height: number },
+  area: number,
+  diffF: CV,
+): RawHoleCandidate[] | null {
+  if (rect.width < 10 || rect.height < 10) return null
+
+  const roiMask = new cv.Mat.zeros(rect.height + 2, rect.width + 2, cv.CV_8UC1)
+  const srcRoi = cleanBin.roi(new cv.Rect(rect.x, rect.y, rect.width, rect.height))
+  const dstRoi = roiMask.roi(new cv.Rect(1, 1, rect.width, rect.height))
+  const distMat = new cv.Mat()
+  const distSmooth = new cv.Mat()
+  const distDil = new cv.Mat()
+  const peakK = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(9, 9))
+
+  try {
+    srcRoi.copyTo(dstRoi)
+    cv.distanceTransform(roiMask, distMat, cv.DIST_L2, 3)
+    cv.GaussianBlur(distMat, distSmooth, new cv.Size(3, 3), 0)
+    cv.dilate(distSmooth, distDil, peakK)
+
+    const peaks: Array<{ x: number; y: number; d: number }> = []
+    for (let y = 1; y <= rect.height; y++) {
+      for (let x = 1; x <= rect.width; x++) {
+        const d = distSmooth.floatAt(y, x)
+        if (d < 3.2) continue
+        if (d < distDil.floatAt(y, x) - 1e-4) continue
+        const gx = rect.x + x - 1
+        const gy = rect.y + y - 1
+        if (cv.pointPolygonTest(contour, new cv.Point(gx, gy), false) >= 0) {
+          peaks.push({ x: gx, y: gy, d })
+        }
+      }
+    }
+
+    if (peaks.length < 2) return null
+
+    // Greedily keep well-separated peaks (>= 11.5 px apart, ~1 bullet diameter) sorted strongest-first
+    peaks.sort((a, b) => b.d - a.d)
+    const kept: Array<{ x: number; y: number; d: number }> = []
+    for (const p of peaks) {
+      if (kept.every((k) => Math.hypot(p.x - k.x, p.y - k.y) >= 11.5)) {
+        kept.push(p)
+      }
+    }
+    if (kept.length < 2) return null
+
+    const splitArea = area / kept.length
+    const rows = diffF.rows
+    const cols = diffF.cols
+    return kept.map((p) => {
+      const r = Math.max(5.5, p.d * 1.15)
+      const rad = Math.max(4, Math.round(r))
+      let maxVal = 0
+      const y0 = Math.max(0, p.y - rad)
+      const y1 = Math.min(rows - 1, p.y + rad)
+      const x0 = Math.max(0, p.x - rad)
+      const x1 = Math.min(cols - 1, p.x + rad)
+      for (let yy = y0; yy <= y1; yy++) {
+        for (let xx = x0; xx <= x1; xx++) {
+          const val = diffF.floatAt(yy, xx)
+          if (val > maxVal) maxVal = val
+        }
+      }
+      return {
+        cx: p.x,
+        cy: p.y,
+        r,
+        area: splitArea,
+        score: Math.min(1, maxVal / 0.5),
+      }
+    })
+  } finally {
+    srcRoi.delete()
+    dstRoi.delete()
+    roiMask.delete()
+    distMat.delete()
+    distSmooth.delete()
+    distDil.delete()
+    peakK.delete()
+  }
+}
+
 function detectNewHoles(
   cv: CV,
   prevMat: CV,
@@ -1072,7 +1194,7 @@ function detectNewHoles(
   const mode: DiffMode = options.mode ?? 'auto'
   const minDia = options.minDiameterPx ?? 7
   const maxDia = options.maxDiameterPx ?? 90
-  const edgeGuardPx = Math.max(1, Math.min(8, Math.round(options.edgeGuardPx ?? 4)))
+  const edgeGuardPx = Math.max(1, Math.min(8, Math.round(options.edgeGuardPx ?? 3)))
 
   const prevNorm = computeFlatFieldNorm(cv, prevMat, 61)
   const currNorm = computeFlatFieldNorm(cv, currMat, 61)
@@ -1107,12 +1229,12 @@ function detectNewHoles(
   const zeroMat = new cv.Mat(diffF.rows, diffF.cols, cv.CV_32FC1, new cv.Scalar(0))
   cv.max(diffF, zeroMat, diffF)
 
-  // Mask to union of Focus Areas (ROIs) if set, otherwise mask out outer 2.5% border to ignore paper edge curl
+  // Mask to union of Focus Areas (ROIs) if set, otherwise mask out outer paper-edge / top-clip margin
   const roiUnion = buildRoisMask(cv, diffF.rows, diffF.cols, options.rois, 0)
   const borderMask = roiUnion ?? (() => {
     const m = new cv.Mat.zeros(diffF.rows, diffF.cols, cv.CV_8UC1)
-    const borderX = Math.round(diffF.cols * 0.025)
-    const borderY = Math.round(diffF.rows * 0.025)
+    const borderX = Math.round(diffF.cols * 0.04)
+    const borderY = Math.round(diffF.rows * 0.045)
     cv.rectangle(
       m,
       new cv.Point(borderX, borderY),
@@ -1153,9 +1275,9 @@ function detectNewHoles(
   const bin = new cv.Mat()
   cv.threshold(maskedDiffU8, bin, Math.round(threshVal * 510), 255, cv.THRESH_BINARY)
 
-  // Open to remove tiny noise, close to merge torn paper flaps into one hole
+  // Open to remove tiny noise; gentle 3x3 close bridges single torn flaps without fusing nearby shots
   const openK = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3))
-  const closeK = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(7, 7))
+  const closeK = cv.getStructuringElement(cv.MORPH_ELLIPSE, new cv.Size(3, 3))
   const clean = new cv.Mat()
   cv.morphologyEx(bin, clean, cv.MORPH_OPEN, openK)
   cv.morphologyEx(clean, clean, cv.MORPH_CLOSE, closeK)
@@ -1194,13 +1316,7 @@ function detectNewHoles(
   const w = currMat.cols
   const h = currMat.rows
 
-  const rawCandidates: Array<{
-    cx: number
-    cy: number
-    r: number
-    area: number
-    score: number
-  }> = []
+  const rawCandidates: RawHoleCandidate[] = []
 
   for (let i = 0; i < contours.size(); i++) {
     const cnt = contours.get(i)
@@ -1214,6 +1330,14 @@ function detectNewHoles(
     const aspect = Math.max(rect.width, rect.height) / Math.max(1, Math.min(rect.width, rect.height))
     // Reject very thin slivers (e.g. crease or residual line shift)
     if (aspect > 4.5 && area < minArea * 6) {
+      cnt.delete()
+      continue
+    }
+
+    // Try splitting merged/touching cluster blobs into individual bullet-hole peaks
+    const split = area > 250 ? splitMergedBlob(cv, clean, cnt, rect, area, diffF) : null
+    if (split) {
+      rawCandidates.push(...split)
       cnt.delete()
       continue
     }
@@ -1242,18 +1366,52 @@ function detectNewHoles(
     cnt.delete()
   }
 
-  // Deduplicate against holes already detected in earlier strings (within 18px)
-  const dedupePx = 18
+  // Pixel-level overlap suppression against already-detected holes:
+  // Stops existing holes from re-firing when the background behind hanging paper changes,
+  // while allowing tight new shots landing 10-16px next to earlier holes.
+  const prevHolesMask = new cv.Mat.zeros(h, w, cv.CV_8UC1)
+  for (const old of existingHoles) {
+    const ox = Math.round(old.x * w)
+    const oy = Math.round(old.y * h)
+    const orad = Math.max(7, Math.round(old.r * w * 1.05))
+    cv.circle(prevHolesMask, new cv.Point(ox, oy), orad, new cv.Scalar(255), -1)
+  }
+
+  const tightDedupePx = 9
   const filtered = rawCandidates.filter((cand) => {
     for (const old of existingHoles) {
       const ox = old.x * w
       const oy = old.y * h
-      if (Math.hypot(cand.cx - ox, cand.cy - oy) < Math.max(dedupePx, old.r * w * 1.15)) {
+      if (Math.hypot(cand.cx - ox, cand.cy - oy) < tightDedupePx) {
+        return false
+      }
+    }
+    if (existingHoles.length > 0) {
+      const checkR = Math.max(5, Math.round(cand.r * 0.9))
+      const y0 = Math.max(0, Math.round(cand.cy) - checkR)
+      const y1 = Math.min(h - 1, Math.round(cand.cy) + checkR)
+      const x0 = Math.max(0, Math.round(cand.cx) - checkR)
+      const x1 = Math.min(w - 1, Math.round(cand.cx) + checkR)
+      let totalDisk = 0
+      let overlapPx = 0
+      const r2 = checkR * checkR
+      for (let yy = y0; yy <= y1; yy++) {
+        const dy = yy - cand.cy
+        for (let xx = x0; xx <= x1; xx++) {
+          const dx = xx - cand.cx
+          if (dx * dx + dy * dy <= r2) {
+            totalDisk++
+            if (prevHolesMask.ucharAt(yy, xx) > 0) overlapPx++
+          }
+        }
+      }
+      if (totalDisk > 0 && overlapPx / totalDisk > 0.55) {
         return false
       }
     }
     return true
   })
+  prevHolesMask.delete()
 
   // Estimate median single-hole area to flag multi-hit / torn holes
   const areas = filtered.map((c) => c.area).sort((a, b) => a - b)

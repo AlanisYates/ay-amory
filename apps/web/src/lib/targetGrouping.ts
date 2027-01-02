@@ -137,7 +137,7 @@ export function groupTargetPhotos(photos: PhotoItem[]): TargetPhotoGroup[] {
  */
 export function parseRoundsFromCaption(caption: string | null | undefined): number | null {
   if (!caption) return null
-  const m = caption.match(/(\d+)\s*rds?\b/i)
+  const m = caption.match(/(?:^|[\s(_-])(\d+)[\s_-]*rds?\b/i)
   if (!m) return null
   const n = Number.parseInt(m[1], 10)
   return Number.isFinite(n) && n > 0 ? n : null

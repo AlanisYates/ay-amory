@@ -66,6 +66,7 @@ export default function TargetLab() {
     fileName: string
     image: ImageData
     usedPaperQuad: boolean
+    usedBlueTape?: boolean
     processingMs: number
   } | null>(null)
   const [strings, setStrings] = useState<StringCapture[]>([])
@@ -73,7 +74,7 @@ export default function TargetLab() {
   const [viewMode, setViewMode] = useState<ViewMode>('overlay')
 
   const [sensitivity, setSensitivity] = useState(55)
-  const [edgeGuardPx, setEdgeGuardPx] = useState(4)
+  const [edgeGuardPx, setEdgeGuardPx] = useState(3)
   const [diffMode, setDiffMode] = useState<DiffMode>('auto')
   const [rois, setRois] = useState<NormalizedROI[]>([])
   const [drawingRoi, setDrawingRoi] = useState(false)
@@ -158,6 +159,7 @@ export default function TargetLab() {
           fileName,
           image: res.canonicalImage,
           usedPaperQuad: res.usedPaperQuad,
+          usedBlueTape: res.usedBlueTape,
           processingMs: res.processingMs,
         }
         return { nextBaseline, nextStrings: [] as StringCapture[] }
@@ -305,7 +307,7 @@ export default function TargetLab() {
           curStrings,
           sensitivity,
           diffMode,
-          sorted.length === 1 ? expectedVal : null,
+          sorted.length === 1 ? (expectedVal ?? parseRoundsFromCaption(file.name)) : parseRoundsFromCaption(file.name),
           rois,
           edgeGuardPx,
         )
@@ -1099,7 +1101,11 @@ export default function TargetLab() {
                   </div>
                   <div className="mt-0.5 truncate text-[11px] text-neutral-400">{baseline.fileName}</div>
                   <div className="mt-1 text-[10px] text-neutral-500">
-                    {baseline.usedPaperQuad ? 'Paper quad detected & deskewed' : 'Full-frame canonical'}
+                    {baseline.usedBlueTape
+                      ? 'Blue tape locked & deskewed'
+                      : baseline.usedPaperQuad
+                        ? 'Paper quad detected & deskewed'
+                        : 'Full-frame canonical'}
                   </div>
                 </div>
 
