@@ -13106,7 +13106,7 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
 
   return (
     <div className="min-h-screen bg-[var(--bg)] text-[var(--fg)]">
-      <header className="border-b border-[var(--border)] bg-[var(--glass)] backdrop-blur-md sticky top-0 z-10">
+      <header className="border-b border-[var(--border)] bg-[var(--glass)] backdrop-blur-md sticky top-0 z-30">
         <div className="mx-auto max-w-6xl flex items-center justify-between px-4 sm:px-6 h-14 sm:h-16">
           <button
             type="button"
@@ -13122,12 +13122,17 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
             <span>ay-armory</span>
           </button>
           <div className="flex items-center gap-1.5 sm:gap-2">
-            <button onClick={() => go({ tab: 'tools', caliber: null, weaponId: null, ammoId: null })} title="Apps, Labs & Calculators"
-              className={`h-8 sm:h-9 px-3 sm:px-3.5 rounded-full border font-mono text-[11px] font-semibold uppercase tracking-[0.03em] cursor-pointer transition-colors ${
+            <button
+              type="button"
+              aria-current={tab === 'tools' ? 'page' : undefined}
+              onClick={() => { setActiveAction(null); go({ tab: 'tools', caliber: null, weaponId: null, ammoId: null }) }}
+              title="Apps, Labs & Calculators"
+              className={`h-8 sm:h-9 px-3 sm:px-3.5 rounded-full border font-mono text-[11px] font-semibold uppercase tracking-[0.03em] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
                 tab === 'tools'
                   ? 'border-[var(--accent)]/40 bg-[var(--accent-soft)] text-[var(--accent)]'
                   : 'border-[var(--border)] bg-[var(--card)] text-[var(--muted)] hover:text-[var(--fg)] hover:bg-[var(--well)]'
-              }`}>
+              }`}
+            >
               Apps
             </button>
             <AccountMenu
@@ -13136,7 +13141,7 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
               theme={theme}
               backupActive={tab === 'backup'}
               onToggleTheme={onToggleTheme}
-              onOpenBackup={() => go({ tab: 'backup', caliber: null, weaponId: null, ammoId: null })}
+              onOpenBackup={() => { setActiveAction(null); go({ tab: 'backup', caliber: null, weaponId: null, ammoId: null }) }}
               onLogout={onLogout}
             />
           </div>
@@ -13554,8 +13559,8 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
           )
         )}
 
-        {tab === 'guns' && (
-          viewingWeapon ? (
+        {(tab === 'guns' || tab === 'vault') && (
+          viewingWeapon && tab === 'guns' ? (
             <div key={`weapon-${viewingWeapon.id}`} className="anim-push">
               <WeaponDetailView
                 weaponId={viewingWeapon.id}
@@ -13565,151 +13570,125 @@ function DashboardView({ user, onLogout, onRangeDayStart, activeSession, onResum
               />
             </div>
           ) : (
-            <div key="guns" className="space-y-4">
-              <div className="inline-flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] p-1" role="tablist" aria-label="Armory sections">
+            <div className="space-y-4">
+              <nav aria-label="Armory sections" className="inline-flex w-fit items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] p-1">
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={true}
+                  aria-current={tab === 'guns' ? 'page' : undefined}
                   onClick={() => go({ tab: 'guns', caliber: null, weaponId: null, ammoId: null })}
-                  className="px-3 py-1.5 rounded-lg font-mono text-[11px] font-semibold uppercase tracking-[0.04em] bg-[var(--accent-soft)] text-[var(--accent)] cursor-pointer transition-colors"
+                  className={`px-3 py-1.5 rounded-lg font-mono text-[11px] font-semibold uppercase tracking-[0.04em] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    tab === 'guns'
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                  }`}
                 >
                   Armory
                 </button>
                 <button
                   type="button"
-                  role="tab"
-                  aria-selected={false}
+                  aria-current={tab === 'vault' ? 'page' : undefined}
                   onClick={() => go({ tab: 'vault', caliber: null, weaponId: null, ammoId: null })}
-                  className="px-3 py-1.5 rounded-lg font-mono text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer transition-colors"
+                  className={`px-3 py-1.5 rounded-lg font-mono text-[11px] font-semibold uppercase tracking-[0.04em] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                    tab === 'vault'
+                      ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                      : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                  }`}
                 >
                   Docs &amp; Vault
                 </button>
-              </div>
-              <WeaponManager weapons={weapons} onRefresh={loadInventory} onWeaponClick={id => go({ weaponId: id })} />
+              </nav>
+              {tab === 'guns' ? (
+                <div key="guns" className="anim-push">
+                  <WeaponManager weapons={weapons} onRefresh={loadInventory} onWeaponClick={id => go({ weaponId: id })} />
+                </div>
+              ) : (
+                <div key="vault" className="anim-push">
+                  <DocumentsVaultPage
+                    weapons={weapons}
+                    accessories={vaultAccessories}
+                    onWeaponClick={(id) => go({ tab: 'guns', weaponId: id, caliber: null, ammoId: null })}
+                    confirmDialog={confirmDialog}
+                  />
+                </div>
+              )}
             </div>
           )
         )}
 
-        {tab === 'range' && (
-          <div key="range" className="flex flex-col gap-6 anim-stagger-children">
-            <div className="inline-flex w-fit items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] p-1" role="tablist" aria-label="Range sections">
+        {(tab === 'range' || tab === 'ranges') && (
+          <div className="space-y-4">
+            <nav aria-label="Range sections" className="inline-flex w-fit items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] p-1">
               <button
                 type="button"
-                role="tab"
-                aria-selected={true}
+                aria-current={tab === 'range' ? 'page' : undefined}
                 onClick={() => go({ tab: 'range', caliber: null, weaponId: null, ammoId: null })}
-                className="px-3 py-1.5 rounded-lg font-mono text-[11px] font-semibold uppercase tracking-[0.04em] bg-[var(--accent-soft)] text-[var(--accent)] cursor-pointer transition-colors"
+                className={`px-3 py-1.5 rounded-lg font-mono text-[11px] font-semibold uppercase tracking-[0.04em] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                  tab === 'range'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                }`}
               >
                 Sessions
               </button>
               <button
                 type="button"
-                role="tab"
-                aria-selected={false}
+                aria-current={tab === 'ranges' ? 'page' : undefined}
                 onClick={() => go({ tab: 'ranges', caliber: null, weaponId: null, ammoId: null })}
-                className="px-3 py-1.5 rounded-lg font-mono text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer transition-colors"
+                className={`px-3 py-1.5 rounded-lg font-mono text-[11px] font-semibold uppercase tracking-[0.04em] cursor-pointer transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)] ${
+                  tab === 'ranges'
+                    ? 'bg-[var(--accent-soft)] text-[var(--accent)]'
+                    : 'text-[var(--muted)] hover:text-[var(--fg)]'
+                }`}
               >
                 Saved Ranges
               </button>
-            </div>
-            <section>
-              <RangeDaysTab onPack={onPackRangeDay} onEdit={onEditStaged} onRecap={setRecapPackId} hasActive={activeSession != null} refreshKey={txRefreshKey} onChanged={() => setTxRefreshKey(k => k + 1)} />
-            </section>
-            <section>
-              <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-3">History</h3>
-              <TransactionHistory ammoTypes={ammoTypes} />
-            </section>
+            </nav>
+            {tab === 'range' ? (
+              <div key="range" className="flex flex-col gap-10 anim-stagger-children">
+                <section>
+                  <RangeDaysTab onPack={onPackRangeDay} onEdit={onEditStaged} onRecap={setRecapPackId} hasActive={activeSession != null} refreshKey={txRefreshKey} onChanged={() => setTxRefreshKey(k => k + 1)} />
+                </section>
+                <section>
+                  <h3 className="text-sm font-semibold text-neutral-500 dark:text-neutral-400 uppercase tracking-wide mb-3">History</h3>
+                  <TransactionHistory ammoTypes={ammoTypes} />
+                </section>
+              </div>
+            ) : (
+              <div key="ranges" className="anim-push">
+                <RangesHubPage
+                  ranges={savedRanges}
+                  loading={rangesLoading}
+                  onReload={loadSavedRanges}
+                  onStartRangeDayAt={(r) =>
+                    onEditStaged({
+                      rangeId: r.id,
+                      note: r.name,
+                      weaponIds: [],
+                      ammo: [],
+                      rangeGear: null,
+                    })
+                  }
+                />
+              </div>
+            )}
           </div>
         )}
 
         {tab === 'backup' && (
           <div key="backup" className="anim-push">
-            <button onClick={() => go({ tab: 'home', caliber: null, weaponId: null, ammoId: null })} className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer mb-4">← Back to Home</button>
+            <button type="button" onClick={() => go({ tab: 'home', caliber: null, weaponId: null, ammoId: null })} className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer mb-4">← Back to Home</button>
             <ExportImportTab onImported={loadInventory} />
           </div>
         )}
 
         {tab === 'tools' && (
           <div key="tools" className="anim-push">
-            <button onClick={() => go({ tab: 'home', caliber: null, weaponId: null, ammoId: null })} className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer mb-4">← Back to Home</button>
+            <button type="button" onClick={() => go({ tab: 'home', caliber: null, weaponId: null, ammoId: null })} className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer mb-4">← Back to Home</button>
             <AppsHub
               onOpenPpr={() => setShowPpr(true)}
               onOpenBackup={() => go({ tab: 'backup', caliber: null, weaponId: null, ammoId: null })}
               onOpenVault={() => go({ tab: 'vault', caliber: null, weaponId: null, ammoId: null })}
               onOpenRanges={() => go({ tab: 'ranges', caliber: null, weaponId: null, ammoId: null })}
-            />
-          </div>
-        )}
-
-        {tab === 'ranges' && (
-          <div key="ranges" className="space-y-4 anim-push">
-            <div className="inline-flex w-fit items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] p-1" role="tablist" aria-label="Range sections">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={false}
-                onClick={() => go({ tab: 'range', caliber: null, weaponId: null, ammoId: null })}
-                className="px-3 py-1.5 rounded-lg font-mono text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer transition-colors"
-              >
-                Sessions
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={true}
-                onClick={() => go({ tab: 'ranges', caliber: null, weaponId: null, ammoId: null })}
-                className="px-3 py-1.5 rounded-lg font-mono text-[11px] font-semibold uppercase tracking-[0.04em] bg-[var(--accent-soft)] text-[var(--accent)] cursor-pointer transition-colors"
-              >
-                Saved Ranges
-              </button>
-            </div>
-            <RangesHubPage
-              ranges={savedRanges}
-              loading={rangesLoading}
-              onReload={loadSavedRanges}
-              onBack={() => go({ tab: 'range', caliber: null, weaponId: null, ammoId: null })}
-              onStartRangeDayAt={(r) =>
-                onEditStaged({
-                  rangeId: r.id,
-                  note: r.name,
-                  weaponIds: [],
-                  ammo: [],
-                  rangeGear: null,
-                })
-              }
-            />
-          </div>
-        )}
-
-        {tab === 'vault' && (
-          <div key="vault" className="space-y-4 anim-push">
-            <div className="inline-flex w-fit items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--card)] p-1" role="tablist" aria-label="Armory sections">
-              <button
-                type="button"
-                role="tab"
-                aria-selected={false}
-                onClick={() => go({ tab: 'guns', caliber: null, weaponId: null, ammoId: null })}
-                className="px-3 py-1.5 rounded-lg font-mono text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--muted)] hover:text-[var(--fg)] cursor-pointer transition-colors"
-              >
-                Armory
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={true}
-                onClick={() => go({ tab: 'vault', caliber: null, weaponId: null, ammoId: null })}
-                className="px-3 py-1.5 rounded-lg font-mono text-[11px] font-semibold uppercase tracking-[0.04em] bg-[var(--accent-soft)] text-[var(--accent)] cursor-pointer transition-colors"
-              >
-                Docs &amp; Vault
-              </button>
-            </div>
-            <DocumentsVaultPage
-              weapons={weapons}
-              accessories={vaultAccessories}
-              onBack={() => go({ tab: 'guns', caliber: null, weaponId: null, ammoId: null })}
-              onWeaponClick={(id) => go({ tab: 'guns', weaponId: id, caliber: null, ammoId: null })}
-              confirmDialog={confirmDialog}
             />
           </div>
         )}
@@ -13920,7 +13899,8 @@ const LEGACY_TAB_MAP: Record<string, TabKey> = {
 
 function encodeRoute(r: { tab: string; caliber: string | null; weaponId: number | null; ammoId: number | null }): string {
   const tab = LEGACY_TAB_MAP[r.tab] ?? 'home'
-  let h = '#/' + tab
+  const slug = tab === 'tools' ? 'apps' : tab
+  let h = '#/' + slug
   if ((tab === 'guns') && r.weaponId != null) return h + '/' + r.weaponId
   if (r.caliber) h += '/' + encodeURIComponent(r.caliber)
   if (r.caliber && r.ammoId != null) h += '/' + r.ammoId

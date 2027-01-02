@@ -7,7 +7,7 @@ export interface AppsHubProps {
 
 export function AppsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: AppsHubProps) {
   const tileClass =
-    'group text-left rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 hover:border-[var(--accent)]/60 transition-colors flex flex-col justify-between gap-4 cursor-pointer'
+    'group text-left rounded-2xl border border-[var(--border)] bg-[var(--card)] p-5 hover:border-[var(--accent)]/60 transition-colors flex flex-col justify-between gap-4 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--accent)]'
   const iconBoxClass =
     'inline-flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--well)] text-[var(--fg)] border border-[var(--border)] group-hover:bg-[var(--accent-soft)] group-hover:text-[var(--accent)] group-hover:border-[var(--accent)]/30 transition-colors'
   const accentBadgeClass =
@@ -41,6 +41,7 @@ export function AppsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: 
               <div className="flex items-center justify-between gap-2">
                 <span className={iconBoxClass}>
                   <svg
+                    aria-hidden="true"
                     className="w-5 h-5"
                     viewBox="0 0 24 24"
                     fill="none"
@@ -67,7 +68,7 @@ export function AppsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: 
               </div>
             </div>
             <div className={ctaClass}>
-              Open Drill Lab <span className="transition-transform group-hover:translate-x-0.5">→</span>
+              Open Drill Lab <span className="transition-transform group-hover:translate-x-0.5" aria-hidden="true">→</span>
             </div>
           </a>
 
@@ -77,6 +78,7 @@ export function AppsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: 
               <div className="flex items-center justify-between gap-2">
                 <span className={iconBoxClass}>
                   <svg
+                    aria-hidden="true"
                     className="w-5 h-5"
                     viewBox="0 0 24 24"
                     fill="none"
@@ -103,7 +105,7 @@ export function AppsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: 
               </div>
             </div>
             <div className={ctaClass}>
-              Open Target Lab <span className="transition-transform group-hover:translate-x-0.5">→</span>
+              Open Target Lab <span className="transition-transform group-hover:translate-x-0.5" aria-hidden="true">→</span>
             </div>
           </a>
 
@@ -113,6 +115,7 @@ export function AppsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: 
               <div className="flex items-center justify-between gap-2">
                 <span className={iconBoxClass}>
                   <svg
+                    aria-hidden="true"
                     className="w-5 h-5"
                     viewBox="0 0 24 24"
                     fill="none"
@@ -143,7 +146,7 @@ export function AppsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: 
               </div>
             </div>
             <div className={ctaClass}>
-              Open Calculator <span className="transition-transform group-hover:translate-x-0.5">→</span>
+              Open Calculator <span className="transition-transform group-hover:translate-x-0.5" aria-hidden="true">→</span>
             </div>
           </button>
         </div>
@@ -159,6 +162,7 @@ export function AppsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: 
               <div className="flex items-center justify-between gap-2">
                 <span className={iconBoxClass}>
                   <svg
+                    aria-hidden="true"
                     className="w-5 h-5"
                     viewBox="0 0 24 24"
                     fill="none"
@@ -188,7 +192,7 @@ export function AppsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: 
               </div>
             </div>
             <div className={ctaClass}>
-              Open Ranges Hub <span className="transition-transform group-hover:translate-x-0.5">→</span>
+              Open Ranges Hub <span className="transition-transform group-hover:translate-x-0.5" aria-hidden="true">→</span>
             </div>
           </button>
 
@@ -198,6 +202,7 @@ export function AppsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: 
               <div className="flex items-center justify-between gap-2">
                 <span className={iconBoxClass}>
                   <svg
+                    aria-hidden="true"
                     className="w-5 h-5"
                     viewBox="0 0 24 24"
                     fill="none"
@@ -223,7 +228,7 @@ export function AppsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: 
               </div>
             </div>
             <div className={ctaClass}>
-              Open Vault <span className="transition-transform group-hover:translate-x-0.5">→</span>
+              Open Vault <span className="transition-transform group-hover:translate-x-0.5" aria-hidden="true">→</span>
             </div>
           </button>
 
@@ -233,6 +238,7 @@ export function AppsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: 
               <div className="flex items-center justify-between gap-2">
                 <span className={iconBoxClass}>
                   <svg
+                    aria-hidden="true"
                     className="w-5 h-5"
                     viewBox="0 0 24 24"
                     fill="none"
@@ -259,7 +265,7 @@ export function AppsHub({ onOpenPpr, onOpenBackup, onOpenVault, onOpenRanges }: 
               </div>
             </div>
             <div className={ctaClass}>
-              Open Backup <span className="transition-transform group-hover:translate-x-0.5">→</span>
+              Open Backup <span className="transition-transform group-hover:translate-x-0.5" aria-hidden="true">→</span>
             </div>
           </button>
         </div>

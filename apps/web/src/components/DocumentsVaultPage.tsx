@@ -92,7 +92,7 @@ export function DocumentsVaultPage({
 }: {
   weapons: WeaponLite[]
   accessories: AccessoryLite[]
-  onBack: () => void
+  onBack?: () => void
   onWeaponClick: (id: number) => void
   confirmDialog: ConfirmFn
 }) {
@@ -256,7 +256,9 @@ export function DocumentsVaultPage({
     <div className="space-y-5">
       <div className="flex items-start justify-between gap-3 flex-wrap">
         <div>
-          <button type="button" onClick={onBack} className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer mb-2">← Tools</button>
+          {onBack && (
+            <button type="button" onClick={onBack} className="text-sm text-neutral-500 dark:text-neutral-400 hover:text-neutral-800 dark:hover:text-neutral-200 cursor-pointer mb-2">← Tools</button>
+          )}
           <h2 className="text-2xl font-semibold text-neutral-900 dark:text-neutral-100">Documents &amp; Vault</h2>
           <p className="text-sm text-neutral-500 dark:text-neutral-400 mt-1">NFA wallet, permits, EFT vault, and insurance exports. Sensitive docs stay private and are never range-cached.</p>
         </div>

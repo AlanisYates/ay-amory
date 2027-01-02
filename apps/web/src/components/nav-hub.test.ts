@@ -33,6 +33,8 @@ describe('nav-hub components', () => {
     expect(html).toContain('aria-haspopup="menu"')
     expect(html).toContain('aria-expanded="false"')
     expect(html).toContain('rounded-full')
+    // Trigger button gets a visible focus ring for keyboard navigation.
+    expect(html).toContain('focus-visible:ring-2')
     // Closed state: no dropdown, no menu role, and the email is not exposed.
     expect(html).not.toContain('role="menu"')
     expect(html).not.toContain('alanis@yates.dev')
@@ -64,5 +66,9 @@ describe('nav-hub components', () => {
     }
     expect(html).toContain('href="/drill-lab"')
     expect(html).toContain('href="/target-lab"')
+    // Decorative SVG icons and CTA arrows are hidden from assistive tech.
+    expect(html).toContain('aria-hidden="true"')
+    const ariaHiddenCount = html.split('aria-hidden="true"').length - 1
+    expect(ariaHiddenCount).toBe(12) // 6 tile icons + 6 arrow spans
   })
 })
