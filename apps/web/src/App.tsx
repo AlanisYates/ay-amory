@@ -2799,7 +2799,7 @@ function fmtDuration(ms: number): string {
 // Day-complete summary (openGym FinishSummary): locked sheet after the end
 // POST lands — duration/fired/guns/returned tiles, caliber bars, per-gun
 // today + lifetime rows, then Nice! back to the dashboard.
-function DayCompleteSheet({ note, startedAt, endedAt, strings, weapons, ammoTypes, bag, totals, estimatedAmmoCostCents, pricedRounds, onDone }: {
+function DayCompleteSheet({ note, startedAt, endedAt, strings, weapons, ammoTypes, bag, totals, estimatedAmmoCostCents, pricedRounds, sessionId, targetPhotoCount, onDone }: {
   note: string | null
   startedAt: string | null
   endedAt: string
@@ -2810,6 +2810,8 @@ function DayCompleteSheet({ note, startedAt, endedAt, strings, weapons, ammoType
   totals: Record<number, number>
   estimatedAmmoCostCents?: number | null
   pricedRounds?: number
+  sessionId?: number
+  targetPhotoCount?: number
   onDone: () => void
 }) {
   const typeById = new Map(ammoTypes.map(t => [t.id, t]))
@@ -2916,8 +2918,16 @@ function DayCompleteSheet({ note, startedAt, endedAt, strings, weapons, ammoType
             </div>
           )}
         </div>
+        {sessionId != null && (targetPhotoCount ?? 0) >= 2 && (
+          <a
+            href={`/target-lab?rangeDayId=${sessionId}`}
+            className="mt-5 flex w-full items-center justify-center gap-1.5 px-4 py-2.5 rounded-xl text-sm font-semibold border border-[var(--border)] bg-[var(--well)] text-[var(--fg)] hover:border-[var(--muted)] active:scale-[0.99] transition cursor-pointer"
+          >
+            <span>Review Targets ({targetPhotoCount})</span> <span aria-hidden="true">→</span>
+          </a>
+        )}
         <button onClick={onDone}
-          className="mt-5 w-full px-4 py-2.5 bg-[var(--accent)] text-[var(--accent-fg)] rounded-xl text-sm font-bold hover:opacity-90 active:scale-[0.99] transition cursor-pointer">
+          className={`${sessionId != null && (targetPhotoCount ?? 0) >= 2 ? 'mt-2.5' : 'mt-5'} w-full px-4 py-2.5 bg-[var(--accent)] text-[var(--accent-fg)] rounded-xl text-sm font-bold hover:opacity-90 active:scale-[0.99] transition cursor-pointer`}>
           Done
         </button>
       </div>
@@ -4961,6 +4971,8 @@ function RangeDayView({ session: initialSession, ammoTypes: initialAmmoTypes, on
           totals={completeData.totals}
           estimatedAmmoCostCents={completeData.estimatedAmmoCostCents}
           pricedRounds={completeData.pricedRounds}
+          sessionId={session.id}
+          targetPhotoCount={sessionPhotos.length}
           onDone={onSessionEnd}
         />
       )}

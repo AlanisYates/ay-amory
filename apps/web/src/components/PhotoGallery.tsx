@@ -7,6 +7,7 @@ import {
   groupTargetPhotos,
   parseTargetCaption,
 } from '../lib/targetGrouping'
+import { hasSavedTargetReview } from '../lib/targetMetrics'
 
 const TOKEN_KEY = 'ay-armory-token'
 
@@ -820,6 +821,16 @@ export function PhotoGallery({
           {title ?? `Target Photos${photos.length > 0 ? ` (${photos.length})` : ''}`}
         </p>
         <div className="flex items-center gap-1.5 flex-wrap">
+          {groupTargets && photos.length >= 2 && (
+            <a
+              href={`/target-lab?rangeDayId=${entityId}`}
+              className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 transition-colors"
+              title="Review all targets in Target Lab"
+            >
+              <span>Review Targets</span>
+              <span aria-hidden="true">→</span>
+            </a>
+          )}
           {downloadZipBtn}
           <button
             type="button"
@@ -839,7 +850,8 @@ export function PhotoGallery({
         <div className="space-y-4">
           {groupedTargets.map((group) => {
             const groupPhotoIds = group.photos.map((p) => p.id)
-            const targetLabHref = `/target-lab?rangeDayId=${entityId}&photoIds=${groupPhotoIds.join(',')}&label=${encodeURIComponent(group.label)}`
+            const targetLabHref = `/target-lab?rangeDayId=${entityId}&photoIds=${groupPhotoIds.join(',')}&label=${encodeURIComponent(group.label)}&target=${encodeURIComponent(group.key)}`
+            const reviewed = hasSavedTargetReview(entityId, group.key)
             let stringSeq = 0
             return (
               <div
@@ -854,6 +866,12 @@ export function PhotoGallery({
                     <span className="text-xs text-neutral-500 dark:text-neutral-400 tabular-nums">
                       {group.photos.length} photo{group.photos.length === 1 ? '' : 's'}
                     </span>
+                    {reviewed && (
+                      <span className="inline-flex items-center gap-1 text-xs font-semibold px-2 py-0.5 rounded-full border border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
+                        <span aria-hidden="true">✓</span>
+                        Reviewed
+                      </span>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5">
                     <button
@@ -881,7 +899,7 @@ export function PhotoGallery({
                       className="inline-flex items-center gap-1 text-xs font-semibold px-2.5 py-1 rounded-lg border border-blue-500/40 bg-blue-500/10 hover:bg-blue-500/20 text-blue-700 dark:text-blue-300 transition-colors"
                       title={`Open ${group.label} sequence in Target Lab`}
                     >
-                      <span>Target Lab</span>
+                      <span>{reviewed ? 'Re-open Review' : 'Review Target'}</span>
                       <span aria-hidden="true">→</span>
                     </a>
                   </div>
